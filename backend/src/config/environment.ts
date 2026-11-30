@@ -86,7 +86,7 @@ const environmentSchema = z.object({
   RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_LOGIN_WINDOW_SECONDS: z.coerce.number().int().positive().default(900),
   RATE_LIMIT_REGISTER_MAX: z.coerce.number().int().positive().default(5),
-  RATE_LIMIT_REGISTER_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
+  RATE_LIMIT_REGISTER_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
   RATE_LIMIT_RECOVERY_MAX: z.coerce.number().int().positive().default(5),
   RATE_LIMIT_RECOVERY_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
   RATE_LIMIT_CSRF_MAX: z.coerce.number().int().positive().default(30),
