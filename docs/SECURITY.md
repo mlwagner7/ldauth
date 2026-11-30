@@ -1,0 +1,33 @@
+# Security
+
+The website is a helper. The API is the guard. Hiding a button in React does not keep someone out.
+
+## Two callers
+
+Browsers call the public routes. They must send an allowed `Origin` and a CSRF token on changes. The token comes back in JSON. Redis stores only its hash. The session cookie is HTTP-only, has no `Domain`, and is `SameSite=Lax`, so it stays on the API host. It is not put in `localStorage`.
+
+Internal programs send `X-Internal-Service-Key`. That header skips the browser checks. It does not make an administrator, and it does not skip the waiting list. `POST /api/v1/users` requires the key. One shared key cannot tell callers apart.
+
+## Firebase
+
+The API key and the service-account key stay on the server. The website has no Firebase client. Local development uses the Auth emulator, and startup rejects an emulator host that is not `localhost`, `127.0.0.1`, or `host.docker.internal`. Production refuses to start if the emulator is set, if the service account is missing, or if cookies are not secure.
+
+The Admin SDK cannot check a password. The API calls `accounts:signInWithPassword`, then trades the ID token for a session cookie. The ID token is not logged and is not returned. A cookie is created only after Redis says the account is active. A Firebase user with no active Redis card is not allowed in.
+
+The password must be 15 to 128 characters. Spaces count and are not trimmed. Invisible control characters are rejected. People without a real email cannot reset a password themselves. Forgot-password returns the same sentence whether or not the account exists.
+
+## Redis
+
+Redis is the source of truth for the person, the role, and the status. Important keys do not expire. Username reservation, the final write, and the last-administrator rule are Lua scripts, so two requests cannot pass a check and then both write. Passwords are not stored. If Redis is down, the answer is 503.
+
+## Other controls
+
+Login, registration, recovery, and CSRF issuance are rate limited in Redis. The counter expires, so a crash cannot leave a permanent lock. A taken username returns 409. A bad login uses one message for an unknown name and a wrong password.
+
+`npm run create-admin` reads the password from a hidden prompt. `npm run seed-demo-admin` creates the example administrator only against the local emulator. There is no public URL that creates an administrator. Demoting or denying the last active administrator returns 409 and changes nothing. After a demotion, the next admin request returns 403.
+
+Logs hide passwords, cookies, tokens, and the internal key. Administrator changes are structured log lines. They are not a separate audit database.
+
+`GET /health` reports `live` and `ready`. A Redis failure is 503 with `ready: false`.
+
+No one has been hired to attack this. Cloud Run, Secret Manager, Redis persistence, TLS, and DNS were not turned on from this workspace. This page is not a compliance claim.
