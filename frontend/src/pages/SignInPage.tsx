@@ -1,8 +1,8 @@
-import { Alert, Box, Button, Link, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Link, Stack, TextField } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
-import { AppLayout } from '../components/AppLayout';
+import { AuthFrame } from '../components/AuthFrame';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../services/apiClient';
 
@@ -47,37 +47,36 @@ export function SignInPage() {
   }
 
   return (
-    <AppLayout>
-      <Box component="form" sx={{ maxWidth: 420 }} onSubmit={(event) => void handleSubmit(event)}>
-        <Stack spacing={2}>
-          <Typography variant="h4">Sign in</Typography>
-          {error ? <Alert severity="error">{error}</Alert> : null}
-          <TextField
-            label="Username"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            autoComplete="username"
-            required
-          />
-          <TextField
-            label="Password"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-            required
-          />
-          <Button type="submit" variant="contained" disabled={pending}>
-            {pending ? 'Signing in…' : 'Sign in'}
-          </Button>
-          <Link component={RouterLink} to="/forgot-password">
+    <AuthFrame title="Sign in">
+      <Stack component="form" spacing={2} onSubmit={(event) => void handleSubmit(event)}>
+        {error ? <Alert severity="error">{error}</Alert> : null}
+        <TextField
+          label="Username"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+          autoComplete="username"
+          required
+        />
+        <TextField
+          label="Password"
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="current-password"
+          required
+        />
+        <Button type="submit" variant="contained" size="large" disabled={pending}>
+          {pending ? 'Signing in…' : 'Sign in'}
+        </Button>
+        <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+          <Link component={RouterLink} to="/forgot-password" underline="hover">
             Forgot password
           </Link>
-          <Link component={RouterLink} to="/register">
+          <Link component={RouterLink} to="/register" underline="hover">
             Create an account
           </Link>
         </Stack>
-      </Box>
-    </AppLayout>
+      </Stack>
+    </AuthFrame>
   );
 }

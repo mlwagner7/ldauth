@@ -14,7 +14,7 @@ The API key and the service-account key stay on the server. The website has no F
 
 The Admin SDK cannot check a password. The API calls `accounts:signInWithPassword`, then trades the ID token for a session cookie. The ID token is not logged and is not returned. A cookie is created only after Redis says the account is active. A Firebase user with no active Redis card is not allowed in.
 
-The password must be 15 to 128 characters. Spaces count and are not trimmed. Invisible control characters are rejected. People without a real email cannot reset a password themselves. Forgot-password returns the same sentence whether or not the account exists.
+Firebase decides whether a password is acceptable. This project requires at least 12 characters, an uppercase letter, a lowercase letter, a number, and a special character. Spaces count. Sign-in does not force an existing password to change. This API does not add a different rule, and it does not trim the password. When Firebase rejects a password, the API shows Firebase's reason. The local Auth emulator is given that same policy. People without a real email cannot reset a password themselves. Forgot-password returns the same sentence whether or not the account exists.
 
 ## Redis
 

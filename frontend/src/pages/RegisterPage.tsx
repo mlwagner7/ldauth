@@ -1,8 +1,8 @@
-import { Alert, Box, Button, Link, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Link, Stack, TextField } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
-import { AppLayout } from '../components/AppLayout';
+import { AuthFrame } from '../components/AuthFrame';
 import { PasswordRequirements } from '../components/PasswordRequirements';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../services/apiClient';
@@ -53,54 +53,51 @@ export function RegisterPage() {
   }
 
   return (
-    <AppLayout>
-      <Box component="form" sx={{ maxWidth: 480 }} onSubmit={(event) => void handleSubmit(event)}>
-        <Stack spacing={2}>
-          <Typography variant="h4">Create an account</Typography>
-          <Alert severity="info">
-            An administrator must approve the account. Verify the email address before approval.
-          </Alert>
-          {error ? <Alert severity="error">{error}</Alert> : null}
-          <TextField
-            label="Username"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            autoComplete="username"
-            required
-          />
-          <TextField
-            label="Email"
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            autoComplete="email"
-            required
-          />
-          <TextField
-            label="Password"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="new-password"
-            required
-          />
-          <TextField
-            label="Confirm password"
-            type="password"
-            value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
-            autoComplete="new-password"
-            required
-          />
-          <PasswordRequirements />
-          <Button type="submit" variant="contained" disabled={pending}>
-            {pending ? 'Creating account…' : 'Create account'}
-          </Button>
-          <Link component={RouterLink} to="/sign-in">
-            Already have an account
-          </Link>
-        </Stack>
-      </Box>
-    </AppLayout>
+    <AuthFrame title="Create an account">
+      <Stack component="form" spacing={2} onSubmit={(event) => void handleSubmit(event)}>
+        <Alert severity="info">
+          An administrator must approve the account. Verify the email address before approval.
+        </Alert>
+        {error ? <Alert severity="error">{error}</Alert> : null}
+        <TextField
+          label="Username"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+          autoComplete="username"
+          required
+        />
+        <TextField
+          label="Email"
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          autoComplete="email"
+          required
+        />
+        <TextField
+          label="Password"
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="new-password"
+          required
+        />
+        <TextField
+          label="Confirm password"
+          type="password"
+          value={confirmPassword}
+          onChange={(event) => setConfirmPassword(event.target.value)}
+          autoComplete="new-password"
+          required
+        />
+        <PasswordRequirements />
+        <Button type="submit" variant="contained" size="large" disabled={pending}>
+          {pending ? 'Creating account…' : 'Create account'}
+        </Button>
+        <Link component={RouterLink} to="/sign-in" underline="hover">
+          Already have an account
+        </Link>
+      </Stack>
+    </AuthFrame>
   );
 }

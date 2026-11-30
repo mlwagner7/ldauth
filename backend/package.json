@@ -14,7 +14,7 @@
     "lint": "eslint src tests",
     "create-admin": "tsx src/cli/create-admin.ts",
     "seed-demo-admin": "tsx src/cli/create-admin.ts example",
-    "emulators": "firebase emulators:start --only auth --project ldauth-local"
+    "emulators": "tsx scripts/start-auth-emulator.ts"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",

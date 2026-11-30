@@ -11,7 +11,13 @@ import type { ReactNode } from 'react';
  * @param props Page content.
  * @returns Layout.
  */
-export function AppLayout({ children }: { children: ReactNode }) {
+export function AppLayout({
+  children,
+  centered = false,
+}: {
+  children: ReactNode;
+  centered?: boolean;
+}) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -24,10 +30,21 @@ export function AppLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <Box sx={{ minHeight: '100vh', backgroundColor: 'background.default' }}>
-      <AppBar position="static" elevation={0}>
+    <Box
+      sx={{
+        minHeight: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        backgroundColor: 'background.default',
+      }}
+    >
+      <AppBar
+        position="static"
+        elevation={0}
+        sx={{ borderBottom: '1px solid rgba(255,255,255,0.12)' }}
+      >
         <Toolbar>
-          <Typography variant="h6" sx={{ flexGrow: 1 }}>
+          <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 650 }}>
             ldauth
           </Typography>
           {user ? (
@@ -44,7 +61,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
           ) : null}
         </Toolbar>
       </AppBar>
-      <Container sx={{ py: 4 }}>{children}</Container>
+      <Box sx={{ flex: 1, display: 'flex', px: 2 }}>
+        <Container
+          disableGutters
+          sx={{
+            width: '100%',
+            maxWidth: centered ? 640 : 1100,
+            ...(centered ? { m: 'auto' } : { mx: 'auto', my: 4 }),
+          }}
+        >
+          {children}
+        </Container>
+      </Box>
     </Box>
   );
 }

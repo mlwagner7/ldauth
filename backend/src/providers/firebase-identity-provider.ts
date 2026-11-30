@@ -378,6 +378,12 @@ export class FirebaseIdentityProvider {
       return payload;
     }
 
+    const rawMessage = this.identityToolkitMessage(payload);
+    const passwordMessage = messageFromIdentityToolkitPasswordError(rawMessage);
+    if (passwordMessage) {
+      throw new ApplicationError(400, ErrorCodes.invalidRequest, passwordMessage);
+    }
+
     const code = this.identityToolkitCode(payload);
     if (invalidCredentialCodes.has(code)) {
       throw new ApplicationError(
@@ -450,19 +456,30 @@ export class FirebaseIdentityProvider {
   }
 
   /**
-   * Extracts the Identity Toolkit error code.
+   * Reads the Identity Toolkit error message without logging it.
    *
    * @param payload Error payload.
-   * @returns Code string, or an empty string when it is absent.
+   * @returns Message string, or an empty string when it is absent.
    */
-  private identityToolkitCode(payload: Record<string, unknown>): string {
+  private identityToolkitMessage(payload: Record<string, unknown>): string {
     const error = payload.error;
     if (!error || typeof error !== 'object' || Array.isArray(error)) {
       return '';
     }
 
     const message = (error as { message?: unknown }).message;
-    return typeof message === 'string' ? (message.split(' ')[0] ?? '') : '';
+    return typeof message === 'string' ? message : '';
+  }
+
+  /**
+   * Extracts the Identity Toolkit error code.
+   *
+   * @param payload Error payload.
+   * @returns Code string, or an empty string when it is absent.
+   */
+  private identityToolkitCode(payload: Record<string, unknown>): string {
+    const message = this.identityToolkitMessage(payload);
+    return message.split(' ')[0] ?? '';
   }
 
   /**
@@ -478,7 +495,7 @@ export class FirebaseIdentityProvider {
 
   /**
    * Maps Admin SDK failures to application errors.
-   * The Firebase message is not forwarded.
+   * Password requirement text from Firebase is returned. Other Firebase messages are not.
    *
    * @param error Thrown Admin SDK error.
    * @returns Application error.
@@ -486,6 +503,11 @@ export class FirebaseIdentityProvider {
   private translateAdminError(error: unknown): ApplicationError {
     if (error instanceof ApplicationError) {
       return error;
+    }
+
+    const passwordMessage = messageFromFirebasePasswordError(error);
+    if (passwordMessage) {
+      return new ApplicationError(400, ErrorCodes.invalidRequest, passwordMessage);
     }
 
     const code = this.errorCode(error);
@@ -497,12 +519,8 @@ export class FirebaseIdentityProvider {
       );
     }
 
-    if (code === 'auth/invalid-password' || code === 'auth/invalid-email') {
-      return new ApplicationError(
-        400,
-        ErrorCodes.invalidRequest,
-        'The account details are not acceptable.',
-      );
+    if (code === 'auth/invalid-email') {
+      return new ApplicationError(400, ErrorCodes.invalidRequest, 'Enter a valid email address.');
     }
 
     this.logger.error(
@@ -534,6 +552,104 @@ export class FirebaseIdentityProvider {
     const code = (error as { code?: unknown }).code;
     return typeof code === 'string' ? code : '';
   }
+}
+
+const firebasePasswordErrorCodes = new Set([
+  'auth/invalid-password',
+  'auth/password-does-not-meet-requirements',
+]);
+
+const identityToolkitPasswordErrorCodes = new Set([
+  'WEAK_PASSWORD',
+  'PASSWORD_DOES_NOT_MEET_REQUIREMENTS',
+]);
+
+/**
+ * Returns Firebase's password requirement text when the Admin SDK rejected the password.
+ * Other errors return null. The submitted password is not added to the text.
+ *
+ * @param error Thrown Admin SDK error.
+ * @returns A sentence safe to show, or null when this is not a password requirement failure.
+ */
+export function messageFromFirebasePasswordError(error: unknown): string | null {
+  if (!firebasePasswordErrorCodes.has(readErrorCode(error))) {
+    return null;
+  }
+
+  const rawMessage = readHttpErrorMessage(error);
+  const detailed = messageFromIdentityToolkitPasswordError(rawMessage);
+  if (detailed && rawMessage.includes(':')) {
+    return detailed;
+  }
+
+  return readableProviderText(error instanceof Error ? error.message : '');
+}
+
+/**
+ * Returns Firebase's password requirement text from an Identity Toolkit error message.
+ *
+ * @param rawMessage Identity Toolkit `error.message`, which starts with the error code.
+ * @returns A sentence safe to show, or null when this is not a password requirement failure.
+ */
+export function messageFromIdentityToolkitPasswordError(rawMessage: string): string | null {
+  const code = rawMessage.split(' ')[0] ?? '';
+  if (!identityToolkitPasswordErrorCodes.has(code)) {
+    return null;
+  }
+
+  const separator = rawMessage.indexOf(':');
+  const detail = separator >= 0 ? rawMessage.slice(separator + 1) : '';
+  return readableProviderText(detail);
+}
+
+/**
+ * Keeps a short, single-line Firebase sentence.
+ *
+ * @param message Provider text.
+ * @returns Text safe to show to the person who submitted the form.
+ */
+function readableProviderText(message: string): string {
+  const cleaned = message.trim();
+  if (cleaned && cleaned.length <= 300 && !cleaned.includes('\n')) {
+    return cleaned;
+  }
+
+  return 'The password does not meet the identity provider requirements.';
+}
+
+/**
+ * Reads an error code from an Admin SDK error object.
+ *
+ * @param error Thrown value.
+ * @returns Code string, or an empty string.
+ */
+function readErrorCode(error: unknown): string {
+  if (!error || typeof error !== 'object' || !('code' in error)) {
+    return '';
+  }
+
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : '';
+}
+
+/**
+ * Reads the Identity Toolkit message kept on an Admin SDK error.
+ *
+ * @param error Thrown Admin SDK error.
+ * @returns Raw `error.message`, or an empty string.
+ */
+function readHttpErrorMessage(error: unknown): string {
+  if (!error || typeof error !== 'object' || !('httpResponse' in error)) {
+    return '';
+  }
+
+  const data = (error as { httpResponse?: { data?: unknown } }).httpResponse?.data;
+  if (!data || typeof data !== 'object' || !('error' in data)) {
+    return '';
+  }
+
+  const message = (data as { error?: { message?: unknown } }).error?.message;
+  return typeof message === 'string' ? message : '';
 }
 
 /**

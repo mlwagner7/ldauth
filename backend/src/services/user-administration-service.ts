@@ -7,7 +7,6 @@ import { ApplicationError, ErrorCodes } from '../errors/application-error';
 import type { AccountRole, UserRecord } from '../models/user';
 import type { IdentityProvider, UserStore } from './contracts';
 import { isPlausibleEmail, normalizeEmail } from '../utilities/email';
-import { getPasswordValidationError } from '../utilities/password';
 import { getUsernameValidationError, normalizeUsername } from '../utilities/username';
 import { AuthorizationService } from './authorization-service';
 import type { RequestContext } from './user-service';
@@ -142,11 +141,6 @@ export class UserAdministrationService {
     const usernameError = getUsernameValidationError(input.username);
     if (usernameError) {
       throw new ApplicationError(400, ErrorCodes.invalidRequest, usernameError);
-    }
-
-    const passwordError = getPasswordValidationError(input.password, this.config.password);
-    if (passwordError) {
-      throw new ApplicationError(400, ErrorCodes.invalidRequest, passwordError);
     }
 
     const email = normalizeEmail(input.email);

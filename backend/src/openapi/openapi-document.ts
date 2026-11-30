@@ -1,6 +1,6 @@
 /**
  * OpenAPI document for the implemented API.
- * Example credentials are fictional and meet the password length rule.
+ * Example credentials are fictional.
  */
 export const openApiDocument = {
   openapi: '3.0.3',
@@ -128,7 +128,7 @@ export const openApiDocument = {
                 required: ['username', 'password'],
                 properties: {
                   username: { type: 'string', example: 'ada.lovelace' },
-                  password: { type: 'string', example: 'correct horse battery' },
+                  password: { type: 'string', example: 'Correct horse battery 1!' },
                   email: { type: 'string', example: 'ada@example.com' },
                 },
               },
@@ -157,8 +157,8 @@ export const openApiDocument = {
                 properties: {
                   username: { type: 'string', example: 'ada.lovelace' },
                   email: { type: 'string', example: 'ada@example.com' },
-                  password: { type: 'string', example: 'correct horse battery' },
-                  confirmPassword: { type: 'string', example: 'correct horse battery' },
+                  password: { type: 'string', example: 'Correct horse battery 1!' },
+                  confirmPassword: { type: 'string', example: 'Correct horse battery 1!' },
                 },
               },
             },
@@ -187,7 +187,7 @@ export const openApiDocument = {
                 required: ['username', 'password'],
                 properties: {
                   username: { type: 'string', example: 'ada.lovelace' },
-                  password: { type: 'string', example: 'correct horse battery' },
+                  password: { type: 'string', example: 'Correct horse battery 1!' },
                 },
               },
             },

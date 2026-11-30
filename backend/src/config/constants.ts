@@ -67,11 +67,5 @@ export const REGISTRATION_RESERVATION_TTL_SECONDS = 120;
 /** Lifetime of a CSRF token and its matching cookie. */
 export const CSRF_TTL_SECONDS = 4 * 60 * 60;
 
-/** Floor for the configurable password length. Shorter passwords are rejected at startup. */
-export const PASSWORD_MIN_LENGTH_FLOOR = 15;
-
-/** Firebase accepts very long passwords. The application limit stays well below that ceiling. */
-export const PASSWORD_MAX_LENGTH_DEFAULT = 128;
-
 /** Reserved domain for accounts that have no real recovery address. */
 export const DEFAULT_SYNTHETIC_EMAIL_DOMAIN = 'internal.ldauth.invalid';

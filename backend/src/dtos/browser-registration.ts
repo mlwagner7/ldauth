@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import { emailField, passwordField, usernameField } from './fields';
-import type { PasswordPolicy } from '../utilities/password';
 
 /** Browser registration body. The caller cannot choose a role or status. */
 export type BrowserRegistrationRequest = {
@@ -15,17 +14,14 @@ export type BrowserRegistrationRequest = {
  * Builds the browser registration schema.
  * Confirmation is compared here because it is a request rule, not a stored field.
  *
- * @param policy Password length policy.
  * @returns Strict schema.
  */
-export function browserRegistrationSchema(
-  policy: PasswordPolicy,
-): z.ZodType<BrowserRegistrationRequest> {
+export function browserRegistrationSchema(): z.ZodType<BrowserRegistrationRequest> {
   return z
     .strictObject({
       username: usernameField(),
       email: emailField(),
-      password: passwordField(policy),
+      password: passwordField(),
       confirmPassword: z.string(),
     })
     .superRefine((value, context) => {

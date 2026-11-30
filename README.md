@@ -45,7 +45,7 @@ For this example only, against the local emulator:
 npm run seed-demo-admin
 ```
 
-That creates `root.admin` / `root@example.com` with the password `correct horse battery`. It refuses to run in production or against a remote Firebase host.
+That creates `root.admin` / `root@example.com` with the password `Correct horse battery 1!`. It refuses to run in production or against a remote Firebase host. The Auth emulator is given the same password policy as Firebase: 12 characters, an uppercase letter, a lowercase letter, a number, and a special character. Sign-in does not force an existing password to change.
 
 ```bash
 npm test
@@ -62,14 +62,14 @@ A successful registration or login answers HTTP 200. The homework asked for 200.
 curl -s -X POST http://localhost:3000/api/v1/users \
   -H "content-type: application/json" \
   -H "x-internal-service-key: replace-with-a-local-development-key" \
-  -d "{\"username\":\"ada.lovelace\",\"password\":\"correct horse battery\"}"
+  -d "{\"username\":\"ada.lovelace\",\"password\":\"Correct horse battery 1!\"}"
 ```
 
 ```bash
 curl -s -X POST http://localhost:3000/api/v1/auth/login \
   -H "content-type: application/json" \
   -H "x-internal-service-key: replace-with-a-local-development-key" \
-  -d "{\"username\":\"ada.lovelace\",\"password\":\"correct horse battery\"}"
+  -d "{\"username\":\"ada.lovelace\",\"password\":\"Correct horse battery 1!\"}"
 ```
 
 A new person is `pending` and has the role `user`. Login then answers 403 until an administrator says yes. A wrong password answers 401. Swagger lists the other routes.

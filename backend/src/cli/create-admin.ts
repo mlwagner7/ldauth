@@ -12,7 +12,7 @@ import { ApplicationError } from '../errors/application-error';
 const exampleAdministrator = {
   username: 'root.admin',
   email: 'root@example.com',
-  password: 'correct horse battery',
+  password: 'Correct horse battery 1!',
 };
 
 loadDotenv({ path: resolve(__dirname, '../../../.env') });

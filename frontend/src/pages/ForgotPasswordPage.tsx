@@ -1,8 +1,8 @@
-import { Alert, Box, Button, Link, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Link, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import { AppLayout } from '../components/AppLayout';
+import { AuthFrame } from '../components/AuthFrame';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../services/apiClient';
 
@@ -44,30 +44,27 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AppLayout>
-      <Box component="form" sx={{ maxWidth: 480 }} onSubmit={(event) => void handleSubmit(event)}>
-        <Stack spacing={2}>
-          <Typography variant="h4">Forgot password</Typography>
-          <Typography color="text.secondary">
-            Enter a username or email address. Accounts created without a recovery email cannot
-            reset a password here.
-          </Typography>
-          {message ? <Alert severity="success">{message}</Alert> : null}
-          {error ? <Alert severity="error">{error}</Alert> : null}
-          <TextField
-            label="Username or email"
-            value={identifier}
-            onChange={(event) => setIdentifier(event.target.value)}
-            required
-          />
-          <Button type="submit" variant="contained" disabled={pending}>
-            {pending ? 'Sending…' : 'Send recovery email'}
-          </Button>
-          <Link component={RouterLink} to="/sign-in">
-            Return to sign in
-          </Link>
-        </Stack>
-      </Box>
-    </AppLayout>
+    <AuthFrame title="Forgot password">
+      <Stack component="form" spacing={2} onSubmit={(event) => void handleSubmit(event)}>
+        <Typography color="text.secondary">
+          Enter a username or email address. Accounts created without a recovery email cannot reset
+          a password here.
+        </Typography>
+        {message ? <Alert severity="success">{message}</Alert> : null}
+        {error ? <Alert severity="error">{error}</Alert> : null}
+        <TextField
+          label="Username or email"
+          value={identifier}
+          onChange={(event) => setIdentifier(event.target.value)}
+          required
+        />
+        <Button type="submit" variant="contained" size="large" disabled={pending}>
+          {pending ? 'Sending…' : 'Send recovery email'}
+        </Button>
+        <Link component={RouterLink} to="/sign-in" underline="hover">
+          Return to sign in
+        </Link>
+      </Stack>
+    </AuthFrame>
   );
 }
