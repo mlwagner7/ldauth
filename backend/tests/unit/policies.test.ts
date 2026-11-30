@@ -32,20 +32,17 @@ describe('username policy', () => {
 
 describe('firebase password errors', () => {
   it('returns the missing Firebase password rules from the provider response', () => {
-    const error = Object.assign(
-      new Error('The password does not meet the requirements.'),
-      {
-        code: 'auth/password-does-not-meet-requirements',
-        httpResponse: {
-          data: {
-            error: {
-              message:
-                'PASSWORD_DOES_NOT_MEET_REQUIREMENTS : Password must contain an upper case character',
-            },
+    const error = Object.assign(new Error('The password does not meet the requirements.'), {
+      code: 'auth/password-does-not-meet-requirements',
+      httpResponse: {
+        data: {
+          error: {
+            message:
+              'PASSWORD_DOES_NOT_MEET_REQUIREMENTS : Password must contain an upper case character',
           },
         },
       },
-    );
+    });
 
     expect(messageFromFirebasePasswordError(error)).toBe(
       'Password must contain an upper case character',
