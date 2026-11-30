@@ -13,8 +13,16 @@ export function HomePage() {
   const { user } = useAuth();
 
   return (
-    <AppLayout>
-      <Paper sx={{ p: 3, maxWidth: 640 }}>
+    <AppLayout centered>
+      <Paper
+        elevation={0}
+        sx={{
+          p: { xs: 3, sm: 4 },
+          border: '1px solid',
+          borderColor: 'divider',
+          boxShadow: '0 16px 40px rgba(31, 75, 110, 0.08)',
+        }}
+      >
         <Stack spacing={1}>
           <Typography variant="h4">Welcome, {user?.username}</Typography>
           <Typography>Role: {user?.role}</Typography>

@@ -95,7 +95,7 @@ export function createDependencies(
     logger,
   );
   const recovery = new PasswordResetService(users, firebase, logger);
-  const schemas = createRequestSchemas(config.password);
+  const schemas = createRequestSchemas();
   const auth = new AuthController(
     config,
     schemas,

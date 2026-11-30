@@ -53,7 +53,7 @@ Redis owns the application card:
 
 The person cards do not expire. A real Redis must save them to disk and must not throw them away to free memory. The Redis used on a laptop does not save to disk, because it is only for practice.
 
-Usernames ignore capital letters. `Ada.Lovelace` is what people see. `ada.lovelace` is the lookup key. Passwords are not trimmed and are not changed. The rule is 15 to 128 characters, and spaces count. Firebase has its own length rules too. This program rejects invisible control characters before it calls Firebase.
+Usernames ignore capital letters. `Ada.Lovelace` is what people see. `ada.lovelace` is the lookup key. Passwords are not trimmed and are not changed. Firebase decides whether a password is acceptable. This project requires at least 12 characters, an uppercase letter, a lowercase letter, a number, and a special character. Spaces count. Sign-in does not force an old password to change. When Firebase rejects one, this program shows Firebase's reason. The local Auth emulator uses that same policy.
 
 If there is no real email, the address becomes `{username}@internal.ldauth.invalid`. The ending `.invalid` is reserved so it cannot be a real person's mailbox. A real signup cannot use that ending. The fake address exists so Firebase can check the password. API answers hide it.
 

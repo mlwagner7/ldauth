@@ -3,12 +3,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Express } from 'express';
 import request from 'supertest';
 
+import { applyAuthEmulatorPasswordPolicy } from '../../scripts/auth-emulator-password-policy';
 import { createRuntime, type ApplicationRuntime } from '../../src/composition';
 import { createFirebaseAuth } from '../../src/providers/firebase-identity-provider';
 import { UserRepository } from '../../src/repositories/user-repository';
 import { testConfig } from '../helpers/test-config';
 
-const password = 'correct horse battery';
+const password = 'Correct horse battery 1!';
 const origin = 'http://localhost:5173';
 const internalKey = 'integration-test-internal-key';
 
@@ -20,6 +21,7 @@ describe('authentication API', () => {
   beforeAll(async () => {
     const config = testConfig();
     assertSafeTarget(config.redisUrl, config.firebase.emulatorHost);
+    await applyAuthEmulatorPasswordPolicy();
     runtime = await createRuntime(config);
     app = runtime.app;
     users = new UserRepository(runtime.redis, config, runtime.logger);
@@ -125,6 +127,33 @@ describe('authentication API', () => {
 
     const values = await users.readAllValuesForAudit();
     expect(values.join('\n')).not.toContain(password);
+  });
+
+  it('rejects a password that misses the Firebase character rules', async () => {
+    const weakPassword = 'correct horse battery';
+    const response = await request(app)
+      .post('/api/v1/users')
+      .set('x-internal-service-key', internalKey)
+      .send({ username: 'needs.mix', password: weakPassword })
+      .expect(400);
+
+    expect(JSON.stringify(response.body)).not.toContain(weakPassword);
+    expect(response.body.error.code).toBe('invalid_request');
+    expect(response.body.error.message).toMatch(/upper case character/);
+  });
+
+  it('returns the identity provider password error without echoing the password', async () => {
+    const weakPassword = 'short';
+    const response = await request(app)
+      .post('/api/v1/users')
+      .set('x-internal-service-key', internalKey)
+      .send({ username: 'weak.password', password: weakPassword })
+      .expect(400);
+
+    expect(JSON.stringify(response.body)).not.toContain(weakPassword);
+    expect(response.body.error.code).toBe('invalid_request');
+    expect(response.body.error.message.toLowerCase()).toMatch(/password/);
+    expect(response.body.error.message).not.toMatch(/at least 15/);
   });
 
   it('rejects invalid requests without echoing the password', async () => {

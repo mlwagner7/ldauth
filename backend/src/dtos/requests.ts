@@ -13,7 +13,6 @@ import type { LoginRequest } from './login';
 import type { ResendVerificationRequest } from './resend-verification';
 import type { RoleChangeRequest } from './role-change';
 import type { StatusChangeRequest } from './status-change';
-import type { PasswordPolicy } from '../utilities/password';
 import type { z } from 'zod';
 
 export type {
@@ -41,18 +40,18 @@ export type RequestSchemas = {
 };
 
 /**
- * Builds every request schema from the configured password policy.
+ * Builds every request schema.
+ * Password complexity is not judged here. Firebase accepts or rejects the password.
  *
- * @param policy Minimum and maximum password length.
  * @returns Schemas used by the controllers.
  */
-export function createRequestSchemas(policy: PasswordPolicy): RequestSchemas {
+export function createRequestSchemas(): RequestSchemas {
   return {
-    internalRegistration: internalRegistrationSchema(policy),
-    browserRegistration: browserRegistrationSchema(policy),
-    login: loginSchema(policy),
+    internalRegistration: internalRegistrationSchema(),
+    browserRegistration: browserRegistrationSchema(),
+    login: loginSchema(),
     forgotPassword: forgotPasswordSchema(),
-    resendVerification: resendVerificationSchema(policy),
+    resendVerification: resendVerificationSchema(),
     statusChange: statusChangeSchema(),
     roleChange: roleChangeSchema(),
   };

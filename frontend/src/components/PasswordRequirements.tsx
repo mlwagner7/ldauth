@@ -1,16 +1,15 @@
 import { Typography } from '@mui/material';
 
 /**
- * Explains the password rule shown on the registration form.
- * The API enforces the same minimum length and does not require character classes.
+ * Explains that Firebase checks the password.
  *
  * @returns Requirement text.
  */
 export function PasswordRequirements() {
   return (
     <Typography variant="body2" color="text.secondary">
-      Use at least 15 characters. Spaces are allowed, so a passphrase is a good choice. The maximum
-      length is 128 characters.
+      Use at least 12 characters, with an uppercase letter, a lowercase letter, a number, and a
+      special character. Spaces are allowed. If the password is rejected, the reason is shown here.
     </Typography>
   );
 }

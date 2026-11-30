@@ -2,7 +2,7 @@ import { Alert, Button, Link, Stack, TextField, Typography } from '@mui/material
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import { AppLayout } from '../components/AppLayout';
+import { AuthFrame } from '../components/AuthFrame';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../services/apiClient';
 
@@ -45,9 +45,8 @@ export function PendingPage() {
   }
 
   return (
-    <AppLayout>
-      <Stack spacing={3} sx={{ maxWidth: 560 }}>
-        <Typography variant="h4">Approval required</Typography>
+    <AuthFrame title="Approval required">
+      <Stack spacing={3}>
         <Alert severity="info">
           The account is waiting for an administrator. If you registered with an email address,
           verify it before the account can be approved.
@@ -69,14 +68,14 @@ export function PendingPage() {
             onChange={(event) => setPassword(event.target.value)}
             required
           />
-          <Button type="submit" variant="outlined" disabled={pending}>
+          <Button type="submit" variant="outlined" size="large" disabled={pending}>
             {pending ? 'Sending…' : 'Resend verification email'}
           </Button>
         </Stack>
-        <Link component={RouterLink} to="/sign-in">
+        <Link component={RouterLink} to="/sign-in" underline="hover">
           Return to sign in
         </Link>
       </Stack>
-    </AppLayout>
+    </AuthFrame>
   );
 }

@@ -8,13 +8,14 @@ import { createLoggerOptions } from '../../src/config/logger';
 import { createRequestSchemas } from '../../src/dtos/requests';
 import { toApplicationError } from '../../src/errors/translate-error';
 import { toPublicUser, type UserRecord } from '../../src/models/user';
+import {
+  messageFromFirebasePasswordError,
+  messageFromIdentityToolkitPasswordError,
+} from '../../src/providers/firebase-identity-provider';
 import { normalizeEmail } from '../../src/utilities/email';
-import { getPasswordValidationError } from '../../src/utilities/password';
 import { safeEqual } from '../../src/utilities/secret';
 import { getUsernameValidationError, normalizeUsername } from '../../src/utilities/username';
 import { testConfig } from '../helpers/test-config';
-
-const policy = { minLength: 15, maxLength: 128 };
 
 describe('username policy', () => {
   it('accepts a display name and normalizes it without using the server locale', () => {
@@ -29,18 +30,51 @@ describe('username policy', () => {
   });
 });
 
-describe('password policy', () => {
-  it('accepts a long passphrase that includes spaces', () => {
-    expect(getPasswordValidationError('correct horse battery', policy)).toBeNull();
+describe('firebase password errors', () => {
+  it('returns the missing Firebase password rules from the provider response', () => {
+    const error = Object.assign(new Error('The password does not meet the requirements.'), {
+      code: 'auth/password-does-not-meet-requirements',
+      httpResponse: {
+        data: {
+          error: {
+            message:
+              'PASSWORD_DOES_NOT_MEET_REQUIREMENTS : Password must contain an upper case character',
+          },
+        },
+      },
+    });
+
+    expect(messageFromFirebasePasswordError(error)).toBe(
+      'Password must contain an upper case character',
+    );
   });
 
-  it('counts spaces and does not trim a password down to the minimum', () => {
-    expect(getPasswordValidationError('short password', policy)).toMatch(/at least 15/);
-    expect(getPasswordValidationError(` ${'a'.repeat(14)}`, policy)).toBeNull();
+  it('returns the Admin SDK password sentence', () => {
+    const error = Object.assign(
+      new Error('The password must be a string with at least 6 characters.'),
+      { code: 'auth/invalid-password' },
+    );
+
+    expect(messageFromFirebasePasswordError(error)).toBe(
+      'The password must be a string with at least 6 characters.',
+    );
   });
 
-  it('rejects control characters', () => {
-    expect(getPasswordValidationError(`${'a'.repeat(15)}\n`, policy)).toMatch(/control/);
+  it('returns the Identity Toolkit password sentence without the error code', () => {
+    expect(
+      messageFromIdentityToolkitPasswordError(
+        'WEAK_PASSWORD : Password should be at least 6 characters',
+      ),
+    ).toBe('Password should be at least 6 characters');
+  });
+
+  it('does not treat a wrong password as a complexity failure', () => {
+    expect(messageFromIdentityToolkitPasswordError('INVALID_PASSWORD')).toBeNull();
+    expect(
+      messageFromFirebasePasswordError(
+        Object.assign(new Error('nope'), { code: 'auth/user-not-found' }),
+      ),
+    ).toBeNull();
   });
 });
 
@@ -55,7 +89,6 @@ describe('configuration', () => {
     const config = testConfig();
     expect(config.firebase.emulatorHost).toBe('127.0.0.1:9099');
     expect(config.cookie.secure).toBe(false);
-    expect(config.password.minLength).toBe(15);
   });
 
   it('rejects an Auth emulator that is not local', () => {
@@ -104,7 +137,7 @@ describe('public user mapping', () => {
 });
 
 describe('request schemas', () => {
-  const schemas = createRequestSchemas(policy);
+  const schemas = createRequestSchemas();
 
   it('rejects a role submitted during registration', () => {
     const result = schemas.browserRegistration.safeParse({
@@ -120,7 +153,7 @@ describe('request schemas', () => {
 
   it('does not copy a rejected password into the error response', () => {
     const password = 'too-short';
-    const parsed = schemas.login.safeParse({ username: 'ada', password });
+    const parsed = schemas.login.safeParse({ username: 'ada', password, role: 'admin' });
     expect(parsed.success).toBe(false);
     if (parsed.success) {
       return;

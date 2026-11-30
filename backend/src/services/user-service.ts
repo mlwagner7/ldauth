@@ -7,7 +7,6 @@ import { ApplicationError, ErrorCodes } from '../errors/application-error';
 import type { EmailKind, UserRecord } from '../models/user';
 import type { IdentityProvider, UserStore } from './contracts';
 import { normalizeEmail } from '../utilities/email';
-import { getPasswordValidationError } from '../utilities/password';
 import { getUsernameValidationError, normalizeUsername } from '../utilities/username';
 
 export type RegistrationSource = 'internal' | 'browser';
@@ -53,7 +52,7 @@ export class UserService {
    * @throws ApplicationError 503 when the two stores cannot be completed safely.
    */
   async register(input: RegistrationInput, context: RequestContext): Promise<UserRecord> {
-    this.assertCredentials(input.username, input.password);
+    this.assertUsername(input.username);
     const normalizedUsername = normalizeUsername(input.username);
     const emailIdentity = this.resolveEmail(input.email, normalizedUsername);
     const userId = randomUUID();
@@ -212,20 +211,15 @@ export class UserService {
   }
 
   /**
-   * Validates credentials again inside the service so a non-HTTP caller cannot bypass the controllers.
+   * Validates the username again inside the service so a non-HTTP caller cannot bypass the controllers.
+   * Password rules are left to Firebase.
    *
    * @param username Submitted username.
-   * @param password Submitted password.
    */
-  private assertCredentials(username: string, password: string): void {
+  private assertUsername(username: string): void {
     const usernameError = getUsernameValidationError(username);
     if (usernameError) {
       throw new ApplicationError(400, ErrorCodes.invalidRequest, usernameError);
-    }
-
-    const passwordError = getPasswordValidationError(password, this.config.password);
-    if (passwordError) {
-      throw new ApplicationError(400, ErrorCodes.invalidRequest, passwordError);
     }
   }
 

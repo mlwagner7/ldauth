@@ -24,8 +24,28 @@ type ErrorBody = {
   error?: {
     code?: string;
     message?: string;
+    details?: Array<{ path?: string; message?: string }>;
   };
 };
+
+/**
+ * Chooses the sentence a person should read.
+ * Field messages explain what to change. The generic message is used when the API did not name a field.
+ *
+ * @param body Error payload from the API.
+ * @returns Display text.
+ */
+function readableErrorMessage(body: ErrorBody): string {
+  const details = body.error?.details
+    ?.map((detail) => detail.message?.trim() ?? '')
+    .filter((message) => message.length > 0);
+
+  if (details && details.length > 0) {
+    return details.join(' ');
+  }
+
+  return body.error?.message ?? 'The request could not be completed.';
+}
 
 /**
  * Browser API client.
@@ -251,7 +271,7 @@ export class ApiClient {
       throw new ApiError(
         response.status,
         body.error?.code ?? 'request_failed',
-        body.error?.message ?? 'The request could not be completed.',
+        readableErrorMessage(body),
       );
     }
 

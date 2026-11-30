@@ -7,8 +7,6 @@ import {
   DEFAULT_SYNTHETIC_EMAIL_DOMAIN,
   FIREBASE_SESSION_MAX_MS,
   FIREBASE_SESSION_MIN_MS,
-  PASSWORD_MAX_LENGTH_DEFAULT,
-  PASSWORD_MIN_LENGTH_FLOOR,
   REGISTRATION_RESERVATION_TTL_SECONDS,
 } from './constants';
 
@@ -35,10 +33,6 @@ export type AppConfig = {
   redisUrl: string;
   redisKeyPrefix: string;
   internalServiceApiKey: string;
-  password: {
-    minLength: number;
-    maxLength: number;
-  };
   sessionExpirationMs: number;
   cookie: {
     secure: boolean;
@@ -64,63 +58,46 @@ export type AppConfig = {
 
 const booleanFromString = z.enum(['true', 'false']).transform((value) => value === 'true');
 
-const environmentSchema = z
-  .object({
-    NODE_ENV: z.enum(environmentNames).default('development'),
-    PORT: z.coerce.number().int().positive().default(3000),
-    LOG_LEVEL: z.enum(logLevels).optional(),
-    TRUST_PROXY: booleanFromString.optional(),
-    FIREBASE_PROJECT_ID: z.string().min(1),
-    FIREBASE_API_KEY: z.string().min(1),
-    FIREBASE_AUTH_EMULATOR_HOST: z.string().min(1).optional(),
-    FIREBASE_CLIENT_EMAIL: z.string().min(1).optional(),
-    FIREBASE_PRIVATE_KEY: z.string().min(1).optional(),
-    REDIS_URL: z.string().min(1),
-    REDIS_KEY_PREFIX: z
-      .string()
-      .regex(/^[a-zA-Z0-9:_-]{1,40}$/)
-      .default('ldauth'),
-    INTERNAL_SERVICE_API_KEY: z.string().min(20),
-    PASSWORD_MIN_LENGTH: z.coerce.number().int().min(PASSWORD_MIN_LENGTH_FLOOR).default(15),
-    PASSWORD_MAX_LENGTH: z.coerce
-      .number()
-      .int()
-      .min(PASSWORD_MIN_LENGTH_FLOOR)
-      .max(256)
-      .default(PASSWORD_MAX_LENGTH_DEFAULT),
-    SESSION_EXPIRATION_MS: z.coerce
-      .number()
-      .int()
-      .min(FIREBASE_SESSION_MIN_MS)
-      .max(FIREBASE_SESSION_MAX_MS)
-      .default(DEFAULT_SESSION_MS),
-    COOKIE_SECURE: booleanFromString.optional(),
-    COOKIE_SAMESITE: z.enum(sameSiteValues).default('lax'),
-    CORS_ALLOWED_ORIGINS: z.string().min(1),
-    RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().positive().default(10),
-    RATE_LIMIT_LOGIN_WINDOW_SECONDS: z.coerce.number().int().positive().default(900),
-    RATE_LIMIT_REGISTER_MAX: z.coerce.number().int().positive().default(5),
-    RATE_LIMIT_REGISTER_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
-    RATE_LIMIT_RECOVERY_MAX: z.coerce.number().int().positive().default(5),
-    RATE_LIMIT_RECOVERY_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
-    RATE_LIMIT_CSRF_MAX: z.coerce.number().int().positive().default(30),
-    RATE_LIMIT_CSRF_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-    DEPENDENCY_TIMEOUT_MS: z.coerce.number().int().positive().max(30_000).default(5_000),
-    SWAGGER_ENABLED: booleanFromString.optional(),
-    SYNTHETIC_EMAIL_DOMAIN: z
-      .string()
-      .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)
-      .default(DEFAULT_SYNTHETIC_EMAIL_DOMAIN),
-  })
-  .superRefine((value, context) => {
-    if (value.PASSWORD_MIN_LENGTH > value.PASSWORD_MAX_LENGTH) {
-      context.addIssue({
-        code: 'custom',
-        path: ['PASSWORD_MIN_LENGTH'],
-        message: 'PASSWORD_MIN_LENGTH cannot exceed PASSWORD_MAX_LENGTH.',
-      });
-    }
-  });
+const environmentSchema = z.object({
+  NODE_ENV: z.enum(environmentNames).default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
+  LOG_LEVEL: z.enum(logLevels).optional(),
+  TRUST_PROXY: booleanFromString.optional(),
+  FIREBASE_PROJECT_ID: z.string().min(1),
+  FIREBASE_API_KEY: z.string().min(1),
+  FIREBASE_AUTH_EMULATOR_HOST: z.string().min(1).optional(),
+  FIREBASE_CLIENT_EMAIL: z.string().min(1).optional(),
+  FIREBASE_PRIVATE_KEY: z.string().min(1).optional(),
+  REDIS_URL: z.string().min(1),
+  REDIS_KEY_PREFIX: z
+    .string()
+    .regex(/^[a-zA-Z0-9:_-]{1,40}$/)
+    .default('ldauth'),
+  INTERNAL_SERVICE_API_KEY: z.string().min(20),
+  SESSION_EXPIRATION_MS: z.coerce
+    .number()
+    .int()
+    .min(FIREBASE_SESSION_MIN_MS)
+    .max(FIREBASE_SESSION_MAX_MS)
+    .default(DEFAULT_SESSION_MS),
+  COOKIE_SECURE: booleanFromString.optional(),
+  COOKIE_SAMESITE: z.enum(sameSiteValues).default('lax'),
+  CORS_ALLOWED_ORIGINS: z.string().min(1),
+  RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().positive().default(10),
+  RATE_LIMIT_LOGIN_WINDOW_SECONDS: z.coerce.number().int().positive().default(900),
+  RATE_LIMIT_REGISTER_MAX: z.coerce.number().int().positive().default(5),
+  RATE_LIMIT_REGISTER_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
+  RATE_LIMIT_RECOVERY_MAX: z.coerce.number().int().positive().default(5),
+  RATE_LIMIT_RECOVERY_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
+  RATE_LIMIT_CSRF_MAX: z.coerce.number().int().positive().default(30),
+  RATE_LIMIT_CSRF_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+  DEPENDENCY_TIMEOUT_MS: z.coerce.number().int().positive().max(30_000).default(5_000),
+  SWAGGER_ENABLED: booleanFromString.optional(),
+  SYNTHETIC_EMAIL_DOMAIN: z
+    .string()
+    .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)
+    .default(DEFAULT_SYNTHETIC_EMAIL_DOMAIN),
+});
 
 /**
  * Reads and validates process environment values.
@@ -201,10 +178,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     redisUrl: value.REDIS_URL,
     redisKeyPrefix: value.REDIS_KEY_PREFIX,
     internalServiceApiKey: value.INTERNAL_SERVICE_API_KEY,
-    password: {
-      minLength: value.PASSWORD_MIN_LENGTH,
-      maxLength: value.PASSWORD_MAX_LENGTH,
-    },
     sessionExpirationMs: value.SESSION_EXPIRATION_MS,
     cookie: {
       secure: cookieSecure,

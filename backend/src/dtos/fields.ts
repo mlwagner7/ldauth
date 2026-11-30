@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import { isPlausibleEmail, normalizeEmail } from '../utilities/email';
-import { getPasswordValidationError, type PasswordPolicy } from '../utilities/password';
 import { getUsernameValidationError } from '../utilities/username';
 
 /**
@@ -19,18 +18,13 @@ export function usernameField(): z.ZodType<string> {
 }
 
 /**
- * Password field. The value is checked against the configured policy and is never trimmed.
+ * Password field.
+ * The characters are not trimmed or judged here. Firebase accepts or rejects the password.
  *
- * @param policy Minimum and maximum password length.
- * @returns Strict password schema.
+ * @returns Password schema.
  */
-export function passwordField(policy: PasswordPolicy): z.ZodType<string> {
-  return z.string().superRefine((value, context) => {
-    const message = getPasswordValidationError(value, policy);
-    if (message) {
-      context.addIssue({ code: 'custom', message });
-    }
-  });
+export function passwordField(): z.ZodType<string> {
+  return z.string();
 }
 
 /**

@@ -53,7 +53,7 @@ jobs:
 
       - name: Test against Redis and the Auth emulator
         working-directory: backend
-        run: npx firebase emulators:exec --only auth --project ldauth-local "npm test"
+        run: npx tsx scripts/enable-auth-emulator-password-policy.ts && npx firebase emulators:exec --only auth --project ldauth-local "npx tsx scripts/apply-auth-password-policy.ts && npm test"
 
       - name: Build the backend
         run: npm run build --workspace backend
