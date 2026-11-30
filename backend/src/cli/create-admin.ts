@@ -5,8 +5,15 @@ import { resolve } from 'node:path';
 import { config as loadDotenv } from 'dotenv';
 
 import { createRuntime } from '../composition';
-import { loadConfig } from '../config/environment';
+import { assertLocalEmulatorHost, loadConfig } from '../config/environment';
 import { ApplicationError } from '../errors/application-error';
+
+/** Example administrator used only with the local Auth emulator. */
+const exampleAdministrator = {
+  username: 'root.admin',
+  email: 'root@example.com',
+  password: 'correct horse battery',
+};
 
 loadDotenv({ path: resolve(__dirname, '../../../.env') });
 loadDotenv({ path: resolve(__dirname, '../../.env') });
@@ -16,6 +23,11 @@ loadDotenv({ path: resolve(__dirname, '../../.env') });
  * Passwords are not accepted as command arguments because those appear in process listings and shell history.
  */
 async function main(): Promise<void> {
+  if (process.argv[2] === 'example') {
+    await seedExampleAdministrator();
+    return;
+  }
+
   if (!process.stdin.isTTY) {
     process.stderr.write(
       'Run this command in an interactive terminal. Passwords are not accepted as arguments.\n',
@@ -46,6 +58,38 @@ async function main(): Promise<void> {
     });
     process.stdout.write(
       `Created administrator ${administrator.username} (${administrator.id}).\n`,
+    );
+  } catch (error) {
+    const message =
+      error instanceof ApplicationError ? error.message : 'The administrator could not be created.';
+    process.stderr.write(`${message}\n`);
+    process.exitCode = 1;
+  } finally {
+    await runtime.close();
+  }
+}
+
+/**
+ * Creates the documented example administrator.
+ * This runs only when the Auth emulator host is local. It does not run in production.
+ */
+async function seedExampleAdministrator(): Promise<void> {
+  const config = loadConfig();
+  if (config.environment === 'production' || !config.firebase.emulatorHost) {
+    process.stderr.write(
+      'The example administrator can be created only against the local Auth emulator.\n',
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  assertLocalEmulatorHost(config.firebase.emulatorHost);
+  const runtime = await createRuntime(config);
+  try {
+    const administrator =
+      await runtime.administration.provisionInitialAdministrator(exampleAdministrator);
+    process.stdout.write(
+      `Created example administrator ${administrator.username} (${administrator.id}).\n`,
     );
   } catch (error) {
     const message =

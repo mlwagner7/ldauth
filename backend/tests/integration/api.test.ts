@@ -361,8 +361,8 @@ describe('authentication API', () => {
   });
 
   it('reports liveness and readiness and hides documentation when it is disabled', async () => {
-    await request(app).get('/health/live').expect(200);
-    await request(app).get('/health/ready').expect(200);
+    const health = await request(app).get('/health').expect(200);
+    expect(health.body).toEqual({ live: true, ready: true });
     await request(app).get('/docs/').expect(404);
   });
 });

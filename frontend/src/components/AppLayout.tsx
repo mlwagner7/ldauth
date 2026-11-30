@@ -1,8 +1,9 @@
 import { AppBar, Box, Button, Container, Toolbar, Typography } from '@mui/material';
-import type { ReactNode } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../hooks/useAuth';
+
+import type { ReactNode } from 'react';
 
 /**
  * Shared page frame with the product name and sign-out action.

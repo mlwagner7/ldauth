@@ -1,10 +1,12 @@
 import { Alert, Box, Button, Link, Stack, TextField, Typography } from '@mui/material';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import { AppLayout } from '../components/AppLayout';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../services/apiClient';
+
+import type { FormEvent } from 'react';
 
 /**
  * Username and password sign-in form.

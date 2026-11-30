@@ -1,6 +1,8 @@
 import { useContext } from 'react';
 
-import { AuthContext, type AuthContextValue } from '../contexts/auth-state';
+import { AuthContext } from '../contexts/auth-state';
+
+import type { AuthContextValue } from '../contexts/auth-state';
 
 /**
  * Reads the authentication context.

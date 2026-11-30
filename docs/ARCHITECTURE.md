@@ -1,6 +1,6 @@
 # Architecture
 
-ldauth is one repository and two deployable applications.
+There is one box of source code and two things you can run.
 
 ```mermaid
 flowchart LR
@@ -16,42 +16,46 @@ flowchart LR
   api --> redis
 ```
 
-The portal is a static React application served by Nginx. The API is Express. They do not share a process or a cookie domain. The browser calls the API origin directly with `credentials: 'include'`.
+The website is a pile of files that Nginx hands out. The door is an Express program. They are not the same program, and they do not share a cookie jar. The browser calls the door directly and says "please include my sticker."
 
 ## Service layout
 
-| Layer      | Responsibility                                         | Does not                   |
-| ---------- | ------------------------------------------------------ | -------------------------- |
-| Route      | URL, middleware order                                  | Business decisions         |
-| Middleware | Request id, headers, CORS, CSRF, sessions, rate limits | Redis key design           |
-| Controller | Parse the body, choose the status, set cookies         | Call Firebase or Redis     |
-| Service    | Registration, login, approval, recovery                | Read `req` or `res`        |
-| Repository | Redis keys and Lua scripts                             | Decide who may register    |
-| Provider   | Firebase Admin SDK and Identity Toolkit                | Store the application role |
+Each layer has one job.
 
-`createRuntime` in `backend/src/composition.ts` connects Redis once, constructs the provider and repositories, and passes them into the services. Tests construct the same services with in-memory fakes or with the real clients.
+| Layer      | What it does                                                                                   | What it must not do                  |
+| ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------------ |
+| Route      | Names the URL and the order of checks                                                          | Decide the business outcome          |
+| Middleware | Gives the request an id, checks headers, CORS, the handshake, the sticker, and the speed limit | Design Redis keys                    |
+| Controller | Reads the form, picks the HTTP status, sets cookies                                            | Call Firebase or Redis               |
+| Service    | Registers, logs in, approves, and recovers passwords                                           | Read the Express request or response |
+| Repository | Owns Redis keys and the locked scripts                                                         | Decide who is allowed to register    |
+| Provider   | Owns the Firebase Admin SDK and the password check                                             | Store the application role           |
 
-A service is not a separate process. The word names the business-logic object inside one Node.js process.
+`createRuntime` in `backend/src/composition.ts` connects to Redis once, builds the Firebase helper and the notebooks, and hands them to the services. Tests build the same services with fake notebooks or with the real local ones.
+
+"Service" here means the cook inside one program. It does not mean a separate tiny website.
 
 ## Identity and authorization
 
-Firebase owns the password, the password hash, the email verification flag, the session cookie, and password-reset mail. Redis owns the application user:
+Firebase owns the password, the hidden form of the password, the "email is verified" flag, the session sticker, and the reset email.
 
-- `ldauth:user:{id}` hash
-- `ldauth:username:{normalized}` username index
-- `ldauth:firebase:{uid}` identity index
-- `ldauth:email:{email}` email index
-- `ldauth:users` set of ids
-- `ldauth:reservation:username:{normalized}` short-lived registration lock
-- `ldauth:admin:active-count` active administrator counter
-- `ldauth:ratelimit:{bucket}` expiring counter
-- `ldauth:csrf:{id}` hash of a CSRF token
+Redis owns the application card:
 
-User hashes do not expire. Production Redis needs persistence and a memory policy that does not evict these keys. The local Compose Redis container disables persistence because it is only a development instance.
+- `ldauth:user:{id}` the card itself
+- `ldauth:username:{normalized}` "this name is taken"
+- `ldauth:firebase:{uid}` "this Firebase person is this card"
+- `ldauth:email:{email}` "this email is taken"
+- `ldauth:users` the set of all ids
+- `ldauth:reservation:username:{normalized}` a short hold while registration is in progress
+- `ldauth:admin:active-count` how many active administrators exist
+- `ldauth:ratelimit:{bucket}` a counter that expires
+- `ldauth:csrf:{id}` a hash of a handshake token
 
-Usernames are case-insensitive. `Ada.Lovelace` is stored for display and `ada.lovelace` is the index. Passwords are not trimmed or rewritten. The policy is a minimum of 15 characters and a maximum of 128, including spaces. Firebase still applies its own length limits. The application rejects control characters before calling Firebase.
+The person cards do not expire. A real Redis must save them to disk and must not throw them away to free memory. The Redis used on a laptop does not save to disk, because it is only for practice.
 
-An account without a real email gets `{username}@internal.ldauth.invalid`. That domain is reserved by using the `.invalid` TLD. Real registrations cannot use it. The synthetic address is stored so the API can ask Firebase to check the password, and it is removed from API responses.
+Usernames ignore capital letters. `Ada.Lovelace` is what people see. `ada.lovelace` is the lookup key. Passwords are not trimmed and are not changed. The rule is 15 to 128 characters, and spaces count. Firebase has its own length rules too. This program rejects invisible control characters before it calls Firebase.
+
+If there is no real email, the address becomes `{username}@internal.ldauth.invalid`. The ending `.invalid` is reserved so it cannot be a real person's mailbox. A real signup cannot use that ending. The fake address exists so Firebase can check the password. API answers hide it.
 
 ## Registration
 
@@ -74,9 +78,9 @@ sequenceDiagram
   end
 ```
 
-The reservation is `SET NX` with a 120 second TTL. The commit script refuses to write when the reservation owner does not match, or when the username, email, or Firebase UID index already exists. For a normal registration the script writes `role=user` and `status=pending` even if a caller tried to pass something else.
+The hold is "write this name only if nobody has it," and it lasts 120 seconds. The final script refuses to write if the hold belongs to someone else, or if the name, email, or Firebase id is already used. For a normal signup the script writes `role=user` and `status=pending` even if the caller tried to sneak in another role.
 
-The initial administrator uses the same script with an `initialAdmin` flag. The script creates an active admin only when the counter is zero, then increments the counter.
+The first administrator uses the same script with a special flag. The script creates an active admin only when the counter is zero, then adds one to the counter.
 
 ## Authentication
 
@@ -98,7 +102,7 @@ sequenceDiagram
   end
 ```
 
-Unknown users and bad passwords both return 401 with the same message. Pending and denied accounts return 403 only after the password is correct, so the portal can show the approval page. A wrong password does not reveal the account status.
+An unknown name and a wrong password get the same 401 message. A waiting or denied person gets 403 only after the password was right, so the website can show the waiting page. A wrong password does not tell you whether the name exists.
 
 ## Protected administration
 
@@ -117,7 +121,7 @@ sequenceDiagram
   API-->>Browser: 200 or 403 or 409
 ```
 
-Every protected request checks Firebase, then Redis, then status, then role. A missing dependency becomes 503. It does not become a successful empty authorization decision.
+Every protected request asks Firebase "is this sticker real and not cancelled?", then Redis "who is this?", then "are they active?", then "are they an admin?". If Firebase or Redis cannot be asked, the answer is 503. The program does not shrug and let the person in.
 
 ## Approval and role changes
 
@@ -134,7 +138,7 @@ sequenceDiagram
   API-->>Admin: Updated user
 ```
 
-Synthetic accounts skip the mailbox check. Real accounts do not.
+Fake addresses skip the mailbox check. Real addresses do not.
 
 ```mermaid
 sequenceDiagram
@@ -148,30 +152,65 @@ sequenceDiagram
   API-->>Admin: Updated user or 409
 ```
 
-Role and status scripts update `ldauth:admin:active-count` in the same script as the user hash. Two concurrent demotions cannot both pass the last-admin check.
+The role script and the status script update the admin counter in the same step as the card. Two demotions at the same moment cannot both succeed if that would leave zero administrators.
 
 ## Sessions, CSRF, and trust boundaries
 
-Browser login sets `ldauth_session`. The cookie is HTTP-only, path `/`, and has no `Domain`. Production sets `Secure`. `SameSite=Lax` allows the portal subdomain to send it on a same-site fetch. A site outside `mattwagner.ca` does not receive it on a cross-site POST.
+Browser login sets a sticker named `ldauth_session`. JavaScript on the page cannot read it. It applies to the whole door, and it has no `Domain`, so it stays on the door's address. Production also marks it `Secure`, which means "only over HTTPS." `SameSite=Lax` lets the website subdomain send it, because both names are in the `mattwagner.ca` neighborhood. A website outside that neighborhood does not get the sticker on a cross-site form post.
 
-The CSRF cookie `ldauth_csrf` stores a random id. Redis stores the SHA-256 hash of the token. The raw token is in the JSON response. JavaScript on the portal origin cannot read the API host's cookie, so the double-submit cookie pattern is not used.
+The handshake cookie `ldauth_csrf` only stores a random id. Redis stores a hash of the real token. The raw token comes back in the JSON answer and the website remembers it. The website cannot read the door's cookies, so the older "put the same secret in two cookies" trick does not work here.
 
-Internal services send `X-Internal-Service-Key`. That header skips the browser origin and CSRF checks. It does not grant an admin session. `POST /api/v1/users` requires the key. Browser registration is a separate route.
+Internal programs send `X-Internal-Service-Key`. That header skips the browser origin check and the handshake. It does not make the caller an administrator. `POST /api/v1/users` requires the key. Browser signup is a different URL.
 
-Sign-out clears the cookie and calls `revokeRefreshTokens`. The next verification uses `verifySessionCookie(cookie, true)`, so a copied cookie fails after revocation. Revocation applies to every Firebase session for that user. If revocation fails, the cookie is still cleared and the API returns 503.
+Sign-out throws away the sticker and tells Firebase to cancel that person's refresh tokens. The next check asks Firebase to honor cancellations. A copied sticker fails after that. Cancellation covers every Firebase session for that person, not one browser. If the cancellation call fails, the sticker is still thrown away and the answer is 503.
 
 ## Errors, logging, and lifecycle
 
-Expected failures become `ApplicationError` with a code, a client-safe message, and the request id. Zod failures add field messages and do not echo submitted values. Unhandled failures become 500. Redis and Firebase failures become 503.
+Expected problems become an `ApplicationError` with a short code, a sentence a caller can read, and the request id. Bad form data lists the fields and does not repeat the values the person typed. A surprise bug is 500. Redis or Firebase being down is 503.
 
-Pino redacts passwords, cookies, tokens, and the internal key. Administrative changes log `audit: true` with the actor, target, previous value, new value, time, and request id. That log is the audit record for this exercise.
+Logs hide passwords, cookies, tokens, and the internal key. Administrator changes write a log line with `audit: true`, who did it, who it was done to, the old value, the new value, the time, and the request id. That log line is the audit record for this exercise.
 
-`GET /health/live` checks the process. `GET /health/ready` pings Redis. Readiness does not call Firebase.
+`GET /health` answers with `{ "live": true, "ready": true }` when the process is up and Redis answers. If Redis does not answer, the status is 503 and the body is `{ "live": true, "ready": false }`. The check pings Redis and does not call Firebase.
 
-The server listens on `0.0.0.0` and closes the HTTP server, then Redis, on `SIGINT` and `SIGTERM`.
+The server listens on `0.0.0.0`. On `SIGINT` or `SIGTERM` it stops accepting requests and then closes Redis.
 
 ## Scaling and trade-offs
 
-More API instances can share one Redis and one Firebase project. Rate limits and username locks stay correct because they are in Redis. Session verification calls Firebase on each protected request because revocation is checked. That is the cost of server-side sign-out.
+You can run more copies of the door. They share one Redis and one Firebase project. Speed limits and username locks stay correct because they live in Redis. Each protected request asks Firebase whether the sticker was cancelled. That extra call is the price of sign-out that the server can enforce.
 
-The design is intentionally one API process model plus one static portal. It avoids a custom password store, a custom JWT, a distributed transaction, and a permission framework. The remaining operational risk is the Firebase and Redis split, which is documented with a manual recovery procedure in the README.
+The shape is one door program plus one static website. It does not invent its own password storage, its own JWT, a two-database transaction, or a big permission system. The leftover risk is that Firebase and Redis can disagree.
+
+## Who may do what
+
+There are two name tags: `user` and `admin`. There are three states: `pending`, `active`, and `denied`. Everyone starts as a waiting user. The client cannot pick a role or a status. A waiting or denied person cannot use protected routes. An active user can see their own card. An active administrator can list people, say yes, say no, and change name tags.
+
+A browser signup with a real email must be verified in Firebase before approval. An internal account with no email gets `{username}@internal.ldauth.invalid`. That address is not a mailbox. Those accounts can be approved without email, and they cannot reset a password alone. Password recovery works only for a real email, and the answer always sounds the same. Firebase finishes the reset on its own page.
+
+The last active administrator cannot be demoted or denied. The Redis script checks the admin counter and the card together.
+
+## If registration gets stuck
+
+Firebase and Redis cannot be written in one motion. Registration holds the username, creates the Firebase person, then writes the Redis card.
+
+If Firebase creation fails, the hold is released. If the Redis write fails, the program deletes the Firebase person only when the email still matches and Redis does not already point at that person. If that delete cannot be confirmed, both leftovers stay and a log line says `registration_requires_recovery` plus the Firebase id.
+
+To clean it up, compare that id in the Firebase console with `ldauth:reservation:username:*` and `ldauth:firebase:*`. Delete the Firebase person only when no Redis card points at them. Then delete the matching reservation key.
+
+## Deployment
+
+`backend/Dockerfile` builds the door and runs it as the `node` user. `frontend/Dockerfile` builds the website and Nginx serves it on port 8080. Express does not serve the website.
+
+Cloud Run services `ldauth` and `ldauthui` are the intended hosts for `ldauth.mattwagner.ca` and `ldauthui.mattwagner.ca`. Leave every other `mattwagner.ca` name alone. Redis must be its own database that remembers data. Firebase credentials, the Redis address, and the internal key belong in Secret Manager. GitHub proves who it is to Google without a long-lived Google key in this repository.
+
+`.github/workflows/deploy.yml` runs after a push to `main`. If the Google Cloud settings are missing, the job says so and skips deployment instead of failing. When they are present, it builds both images, deploys both services, and checks `/health` plus the website. Send traffic back to an older revision with:
+
+```bash
+gcloud run services update-traffic ldauth --region REGION --to-revisions REVISION=100
+gcloud run services update-traffic ldauthui --region REGION --to-revisions REVISION=100
+```
+
+Work is committed on `dev` and reaches `main` through a pull request. Keep the separate commits when merging.
+
+## Later
+
+These are not built: administrator MFA, leaked-password screening, anomaly detection, secret rotation, per-device sign-out, a key per internal caller, more than two roles, an automatic Firebase/Redis cleaner, an audit store and history page, Redis backup and failover, disaster-recovery drills, paging, tracing, Terraform, browser automation, load tests, a hired security test, automatic rollback, and administrator password reset for accounts that have no mailbox. This exercise can be deployed carefully. It is not a formally audited identity product.

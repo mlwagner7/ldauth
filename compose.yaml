@@ -16,6 +16,7 @@ services:
     environment:
       PORT: '8080'
       REDIS_URL: redis://redis:6379
+      # The API accepts only a local emulator host. This name is the emulator on the Docker host.
       FIREBASE_AUTH_EMULATOR_HOST: host.docker.internal:9099
     depends_on:
       - redis

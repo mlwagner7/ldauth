@@ -3,8 +3,11 @@ import type { Logger } from 'pino';
 import { createApp, type AppDependencies } from './app';
 import { loadConfig, type AppConfig } from './config/environment';
 import { createLogger } from './config/logger';
-import { ApiControllers } from './controllers/api-controllers';
+import { AccountController } from './controllers/account-controller';
+import { AuthController } from './controllers/auth-controller';
 import { HealthController } from './controllers/health-controller';
+import { UserManagementController } from './controllers/user-management-controller';
+import { UsersController } from './controllers/users-controller';
 import { createRequestSchemas } from './dtos/requests';
 import {
   createFirebaseAuth,
@@ -92,21 +95,27 @@ export function createDependencies(
     logger,
   );
   const recovery = new PasswordResetService(users, firebase, logger);
-  const controllers = new ApiControllers(
+  const schemas = createRequestSchemas(config.password);
+  const auth = new AuthController(
     config,
-    createRequestSchemas(config.password),
+    schemas,
     userService,
     authentication,
-    administration,
     recovery,
     csrfTokens,
   );
+  const usersController = new UsersController(schemas, userService);
+  const account = new AccountController(userService);
+  const userManagement = new UserManagementController(schemas, administration);
   const health = new HealthController(redis, config.dependencyTimeoutMs, logger);
 
   return {
     config,
     logger,
-    controllers,
+    auth,
+    users: usersController,
+    account,
+    userManagement,
     health,
     authentication,
     authorization,

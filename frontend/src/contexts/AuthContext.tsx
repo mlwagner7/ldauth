@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
-import type { PublicUser, RegistrationInput } from '../models/user';
 import { ApiClient, apiBaseUrl } from '../services/apiClient';
-import { AuthContext, type AuthContextValue } from './auth-state';
+import { AuthContext } from './auth-state';
+
+import type { ReactNode } from 'react';
+import type { PublicUser, RegistrationInput } from '../models/user';
+import type { AuthContextValue } from './auth-state';
 
 /**
  * Holds the signed-in user for the portal.

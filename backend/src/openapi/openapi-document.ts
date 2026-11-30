@@ -85,22 +85,18 @@ export const openApiDocument = {
     },
   },
   paths: {
-    '/health/live': {
+    '/health': {
       get: {
         tags: ['Health'],
-        summary: 'Process liveness',
-        responses: { '200': { description: 'The process is running.' } },
-      },
-    },
-    '/health/ready': {
-      get: {
-        tags: ['Health'],
-        summary: 'Dependency readiness',
+        summary: 'Process liveness and Redis readiness',
         responses: {
-          '200': { description: 'Redis accepted a ping.' },
+          '200': {
+            description:
+              'The process is live and Redis answered PONG. Body: { live: true, ready: true }.',
+          },
           '503': {
-            description: 'Redis is unavailable.',
-            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+            description:
+              'The process is live and Redis is unavailable. Body: { live: true, ready: false }.',
           },
         },
       },

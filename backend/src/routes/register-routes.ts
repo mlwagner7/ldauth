@@ -2,8 +2,11 @@ import { Router, type Express } from 'express';
 import swaggerUi from 'swagger-ui-express';
 
 import type { AppConfig } from '../config/environment';
-import { ApiControllers } from '../controllers/api-controllers';
+import { AccountController } from '../controllers/account-controller';
+import { AuthController } from '../controllers/auth-controller';
 import { HealthController } from '../controllers/health-controller';
+import { UserManagementController } from '../controllers/user-management-controller';
+import { UsersController } from '../controllers/users-controller';
 import { ApplicationError, ErrorCodes } from '../errors/application-error';
 import { openApiDocument } from '../openapi/openapi-document';
 import type { Logger } from 'pino';
@@ -25,7 +28,10 @@ import {
 export type RouteDependencies = {
   config: AppConfig;
   logger: Logger;
-  controllers: ApiControllers;
+  auth: AuthController;
+  users: UsersController;
+  account: AccountController;
+  userManagement: UserManagementController;
   health: HealthController;
   authentication: AuthenticationService;
   authorization: AuthorizationService;
@@ -41,13 +47,12 @@ export type RouteDependencies = {
  * @param dependencies Services and middleware collaborators.
  */
 export function registerRoutes(app: Express, dependencies: RouteDependencies): void {
-  const { config, logger, controllers, limits } = dependencies;
+  const { config, logger, auth, users, account, userManagement, limits } = dependencies;
   const protectBrowser = browserProtection(config, dependencies.csrfTokens);
   const authenticated = requireUser(dependencies.authentication);
   const administrator = requireAdmin(dependencies.authorization);
 
-  app.get('/health/live', dependencies.health.live);
-  app.get('/health/ready', dependencies.health.ready);
+  app.get('/health', dependencies.health.check);
 
   if (config.swaggerEnabled) {
     app.use(
@@ -91,44 +96,28 @@ export function registerRoutes(app: Express, dependencies: RouteDependencies): v
     subjects: addressSubject,
   });
 
-  api.get('/auth/csrf', csrfLimit, controllers.issueCsrf);
-  api.post(
-    '/users',
-    registerLimit,
-    requireInternalService(config, logger),
-    controllers.createInternalUser,
-  );
-  api.post('/auth/register', registerLimit, protectBrowser, controllers.registerBrowser);
-  api.post(
-    '/auth/login',
-    loginLimit,
-    optionalInternalService(config),
-    protectBrowser,
-    controllers.login,
-  );
-  api.post('/auth/logout', authenticated, protectBrowser, controllers.logout);
-  api.post('/auth/forgot-password', recoveryLimit, protectBrowser, controllers.forgotPassword);
-  api.post(
-    '/auth/resend-verification',
-    recoveryLimit,
-    protectBrowser,
-    controllers.resendVerification,
-  );
-  api.get('/users/me', authenticated, controllers.currentUser);
-  api.get('/admin/users', authenticated, administrator, controllers.listUsers);
+  api.get('/auth/csrf', csrfLimit, auth.issueCsrf);
+  api.post('/users', registerLimit, requireInternalService(config, logger), users.create);
+  api.post('/auth/register', registerLimit, protectBrowser, auth.register);
+  api.post('/auth/login', loginLimit, optionalInternalService(config), protectBrowser, auth.login);
+  api.post('/auth/logout', authenticated, protectBrowser, auth.logout);
+  api.post('/auth/forgot-password', recoveryLimit, protectBrowser, auth.forgotPassword);
+  api.post('/auth/resend-verification', recoveryLimit, protectBrowser, auth.resendVerification);
+  api.get('/users/me', authenticated, account.current);
+  api.get('/admin/users', authenticated, administrator, userManagement.list);
   api.patch(
     '/admin/users/:id/status',
     authenticated,
     administrator,
     protectBrowser,
-    controllers.changeStatus,
+    userManagement.changeStatus,
   );
   api.patch(
     '/admin/users/:id/role',
     authenticated,
     administrator,
     protectBrowser,
-    controllers.changeRole,
+    userManagement.changeRole,
   );
 
   app.use('/api/v1', api);

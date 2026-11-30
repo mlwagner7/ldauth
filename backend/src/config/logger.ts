@@ -1,5 +1,6 @@
-import { pino, type Logger, type LoggerOptions } from 'pino';
+import { pino } from 'pino';
 
+import type { Logger, LoggerOptions } from 'pino';
 import type { AppConfig } from './environment';
 
 /**

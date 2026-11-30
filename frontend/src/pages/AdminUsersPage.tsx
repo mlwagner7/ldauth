@@ -1,25 +1,15 @@
-import {
-  Alert,
-  Button,
-  Paper,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
+import { Alert, Stack, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 
 import { AppLayout } from '../components/AppLayout';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { UserTable } from '../components/UserTable';
 import { useAuth } from '../hooks/useAuth';
-import type { PublicUser } from '../models/user';
 import { ApiError } from '../services/apiClient';
 
+import type { PublicUser } from '../models/user';
+
 type PendingAction = {
-  user: PublicUser;
   title: string;
   message: string;
   confirmLabel: string;
@@ -27,7 +17,7 @@ type PendingAction = {
 };
 
 /**
- * Administrator user table.
+ * Administrator user management page.
  * The buttons call the API. Hiding a button is only a convenience. The API still enforces authorization.
  *
  * @returns Administration page.
@@ -98,101 +88,42 @@ export function AdminUsersPage() {
         <Typography variant="h4">Users</Typography>
         {notice ? <Alert severity="success">{notice}</Alert> : null}
         {error ? <Alert severity="error">{error}</Alert> : null}
-        <Paper>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell>Username</TableCell>
-                <TableCell>Role</TableCell>
-                <TableCell>Status</TableCell>
-                <TableCell>Registered</TableCell>
-                <TableCell>Actions</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {users.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell>{item.username}</TableCell>
-                  <TableCell>{item.role}</TableCell>
-                  <TableCell>{item.status}</TableCell>
-                  <TableCell>{new Date(item.createdAt).toLocaleString()}</TableCell>
-                  <TableCell>
-                    <Stack direction="row" spacing={1}>
-                      {item.status !== 'active' ? (
-                        <Button
-                          size="small"
-                          onClick={() =>
-                            setAction({
-                              user: item,
-                              title: 'Approve account',
-                              message: `Approve ${item.username}?`,
-                              confirmLabel: 'Approve',
-                              run: async () =>
-                                replaceUser(await client.changeStatus(item.id, 'active')),
-                            })
-                          }
-                        >
-                          Approve
-                        </Button>
-                      ) : null}
-                      {item.status !== 'denied' ? (
-                        <Button
-                          size="small"
-                          onClick={() =>
-                            setAction({
-                              user: item,
-                              title: 'Deny account',
-                              message: `Deny ${item.username}?`,
-                              confirmLabel: 'Deny',
-                              run: async () =>
-                                replaceUser(await client.changeStatus(item.id, 'denied')),
-                            })
-                          }
-                        >
-                          Deny
-                        </Button>
-                      ) : null}
-                      {item.role === 'user' && item.status === 'active' ? (
-                        <Button
-                          size="small"
-                          onClick={() =>
-                            setAction({
-                              user: item,
-                              title: 'Promote to admin',
-                              message: `Give ${item.username} the admin role?`,
-                              confirmLabel: 'Promote',
-                              run: async () =>
-                                replaceUser(await client.changeRole(item.id, 'admin')),
-                            })
-                          }
-                        >
-                          Promote
-                        </Button>
-                      ) : null}
-                      {item.role === 'admin' && item.id !== user?.id ? (
-                        <Button
-                          size="small"
-                          onClick={() =>
-                            setAction({
-                              user: item,
-                              title: 'Demote administrator',
-                              message: `Change ${item.username} to a normal user?`,
-                              confirmLabel: 'Demote',
-                              run: async () =>
-                                replaceUser(await client.changeRole(item.id, 'user')),
-                            })
-                          }
-                        >
-                          Demote
-                        </Button>
-                      ) : null}
-                    </Stack>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Paper>
+        <UserTable
+          users={users}
+          currentUserId={user?.id}
+          onApprove={(item) =>
+            setAction({
+              title: 'Approve account',
+              message: `Approve ${item.username}?`,
+              confirmLabel: 'Approve',
+              run: async () => replaceUser(await client.changeStatus(item.id, 'active')),
+            })
+          }
+          onDeny={(item) =>
+            setAction({
+              title: 'Deny account',
+              message: `Deny ${item.username}?`,
+              confirmLabel: 'Deny',
+              run: async () => replaceUser(await client.changeStatus(item.id, 'denied')),
+            })
+          }
+          onPromote={(item) =>
+            setAction({
+              title: 'Promote to admin',
+              message: `Give ${item.username} the admin role?`,
+              confirmLabel: 'Promote',
+              run: async () => replaceUser(await client.changeRole(item.id, 'admin')),
+            })
+          }
+          onDemote={(item) =>
+            setAction({
+              title: 'Demote administrator',
+              message: `Change ${item.username} to a normal user?`,
+              confirmLabel: 'Demote',
+              run: async () => replaceUser(await client.changeRole(item.id, 'user')),
+            })
+          }
+        />
       </Stack>
       <ConfirmDialog
         open={action !== null}

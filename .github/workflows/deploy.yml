@@ -17,22 +17,50 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: Check Google Cloud settings
+        id: cloud
+        run: |
+          missing=0
+          check() {
+            if [ -z "$2" ]; then
+              echo "$1 is not set."
+              missing=1
+            fi
+          }
+          check GCP_WORKLOAD_IDENTITY_PROVIDER "${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}"
+          check GCP_SERVICE_ACCOUNT "${{ vars.GCP_SERVICE_ACCOUNT }}"
+          check GCP_PROJECT_ID "${{ vars.GCP_PROJECT_ID }}"
+          check GCP_REGION "${{ vars.GCP_REGION }}"
+          check ARTIFACT_REPOSITORY "${{ vars.ARTIFACT_REPOSITORY }}"
+          check FIREBASE_PROJECT_ID "${{ vars.FIREBASE_PROJECT_ID }}"
+          if [ "$missing" -eq 1 ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Google Cloud settings are not configured. Skipping deployment."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check out the repository
+        if: steps.cloud.outputs.configured == 'true'
         uses: actions/checkout@v4
 
       - name: Authenticate to Google Cloud
+        if: steps.cloud.outputs.configured == 'true'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - name: Set up gcloud
+        if: steps.cloud.outputs.configured == 'true'
         uses: google-github-actions/setup-gcloud@v2
 
       - name: Configure Artifact Registry Docker credentials
+        if: steps.cloud.outputs.configured == 'true'
         run: gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
 
       - name: Build and push the API image
+        if: steps.cloud.outputs.configured == 'true'
         run: |
           IMAGE="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.ARTIFACT_REPOSITORY }}/ldauth:${{ github.sha }}"
           docker build -f backend/Dockerfile -t "$IMAGE" .
@@ -40,6 +68,7 @@ jobs:
           echo "BACKEND_IMAGE=$IMAGE" >> "$GITHUB_ENV"
 
       - name: Build and push the portal image
+        if: steps.cloud.outputs.configured == 'true'
         run: |
           IMAGE="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.ARTIFACT_REPOSITORY }}/ldauthui:${{ github.sha }}"
           docker build -f frontend/Dockerfile --build-arg VITE_API_BASE_URL=https://ldauth.mattwagner.ca -t "$IMAGE" .
@@ -47,6 +76,7 @@ jobs:
           echo "FRONTEND_IMAGE=$IMAGE" >> "$GITHUB_ENV"
 
       - name: Deploy the API
+        if: steps.cloud.outputs.configured == 'true'
         run: |
           gcloud run deploy ldauth \
             --image "$BACKEND_IMAGE" \
@@ -58,6 +88,7 @@ jobs:
             --set-secrets "REDIS_URL=redis-url:latest,INTERNAL_SERVICE_API_KEY=internal-service-api-key:latest,FIREBASE_API_KEY=firebase-api-key:latest,FIREBASE_CLIENT_EMAIL=firebase-client-email:latest,FIREBASE_PRIVATE_KEY=firebase-private-key:latest"
 
       - name: Deploy the portal
+        if: steps.cloud.outputs.configured == 'true'
         run: |
           gcloud run deploy ldauthui \
             --image "$FRONTEND_IMAGE" \
@@ -67,8 +98,9 @@ jobs:
             --port 8080
 
       - name: Smoke test the Cloud Run URLs
+        if: steps.cloud.outputs.configured == 'true'
         run: |
           BACKEND_URL="$(gcloud run services describe ldauth --region "${{ vars.GCP_REGION }}" --format 'value(status.url)')"
           FRONTEND_URL="$(gcloud run services describe ldauthui --region "${{ vars.GCP_REGION }}" --format 'value(status.url)')"
-          curl --fail --show-error "$BACKEND_URL/health/live"
+          curl --fail --show-error "$BACKEND_URL/health"
           curl --fail --show-error "$FRONTEND_URL/"

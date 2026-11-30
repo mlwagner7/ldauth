@@ -58,6 +58,18 @@ describe('configuration', () => {
     expect(config.password.minLength).toBe(15);
   });
 
+  it('rejects an Auth emulator that is not local', () => {
+    expect(() =>
+      loadConfig({
+        ...productionEnvironment(),
+        NODE_ENV: 'development',
+        FIREBASE_AUTH_EMULATOR_HOST: 'firebase.example.com:9099',
+        COOKIE_SECURE: 'false',
+        CORS_ALLOWED_ORIGINS: 'http://localhost:5173',
+      }),
+    ).toThrow(/local/);
+  });
+
   it('rejects the Firebase emulator in production', () => {
     expect(() =>
       loadConfig({

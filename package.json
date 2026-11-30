@@ -22,7 +22,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "emulators": "npm run emulators --workspace backend",
-    "create-admin": "npm run create-admin --workspace backend"
+    "create-admin": "npm run create-admin --workspace backend",
+    "seed-demo-admin": "npm run seed-demo-admin --workspace backend"
   },
   "devDependencies": {
     "prettier": "^3.6.2"

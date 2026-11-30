@@ -1,14 +1,8 @@
-import { CssBaseline, ThemeProvider, createTheme } from '@mui/material';
+import { CssBaseline, ThemeProvider } from '@mui/material';
 
 import { AuthProvider } from './contexts/AuthContext';
 import { AppRoutes } from './routes/AppRoutes';
-
-const theme = createTheme({
-  palette: {
-    primary: { main: '#1f4b6e' },
-    background: { default: '#f4f6f8' },
-  },
-});
+import { theme } from './theme';
 
 /**
  * Root React component.

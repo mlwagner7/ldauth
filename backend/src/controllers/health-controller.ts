@@ -1,12 +1,12 @@
-import type { NextFunction, Request, Response } from 'express';
+import { executeRedis } from '../repositories/redis-client';
 
-import { ApplicationError, ErrorCodes } from '../errors/application-error';
-import { executeRedis, type AppRedisClient } from '../repositories/redis-client';
+import type { Request, Response } from 'express';
 import type { Logger } from 'pino';
+import type { AppRedisClient } from '../repositories/redis-client';
 
 /**
- * Process and dependency health endpoints.
- * Readiness pings Redis. It does not call Firebase on every probe.
+ * One health endpoint.
+ * The JSON body says whether the process is live and whether Redis is ready. Readiness does not call Firebase.
  */
 export class HealthController {
   /**
@@ -21,37 +21,21 @@ export class HealthController {
   ) {}
 
   /**
-   * Reports that the process can answer HTTP requests.
+   * Reports process liveness and Redis readiness together.
+   * Redis failure is HTTP 503 with `ready: false`. The process is still live.
    *
    * @param request HTTP request.
    * @param response HTTP response.
    */
-  live = (_request: Request, response: Response): void => {
-    response.status(200).json({ status: 'live' });
-  };
-
-  /**
-   * Reports whether Redis is reachable.
-   * A failed ping returns 503 so orchestrators stop sending traffic.
-   *
-   * @param request HTTP request.
-   * @param response HTTP response.
-   * @param next Error continuation.
-   */
-  ready = async (_request: Request, response: Response, next: NextFunction): Promise<void> => {
+  check = async (_request: Request, response: Response): Promise<void> => {
     try {
       const result = await executeRedis(this.redis.ping(), this.timeoutMs, this.logger);
-      if (result !== 'PONG') {
-        throw new ApplicationError(
-          503,
-          ErrorCodes.dependencyUnavailable,
-          'The authorization store is unavailable.',
-        );
-      }
-
-      response.status(200).json({ status: 'ready' });
-    } catch (error) {
-      next(error);
+      response.status(result === 'PONG' ? 200 : 503).json({
+        live: true,
+        ready: result === 'PONG',
+      });
+    } catch {
+      response.status(503).json({ live: true, ready: false });
     }
   };
 }

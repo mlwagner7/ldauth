@@ -21,6 +21,37 @@ export const FIREBASE_SESSION_MIN_MS = 5 * 60 * 1000;
 /** Maximum Firebase session-cookie lifetime. */
 export const FIREBASE_SESSION_MAX_MS = 14 * 24 * 60 * 60 * 1000;
 
+/**
+ * Confirms the built-in time limits still match Firebase and outlast a dependency call.
+ * Startup calls this so a changed constant cannot silently fall outside those bounds.
+ *
+ * @param dependencyTimeoutMs Configured timeout for Firebase and Redis calls.
+ */
+export function assertTimeLimits(dependencyTimeoutMs: number): void {
+  if (FIREBASE_SESSION_MIN_MS !== 5 * 60 * 1000) {
+    throw new Error('FIREBASE_SESSION_MIN_MS must stay at 5 minutes.');
+  }
+
+  if (FIREBASE_SESSION_MAX_MS !== 14 * 24 * 60 * 60 * 1000) {
+    throw new Error('FIREBASE_SESSION_MAX_MS must stay at 14 days.');
+  }
+
+  if (
+    DEFAULT_SESSION_MS < FIREBASE_SESSION_MIN_MS ||
+    DEFAULT_SESSION_MS > FIREBASE_SESSION_MAX_MS
+  ) {
+    throw new Error('DEFAULT_SESSION_MS must fall inside the Firebase session lifetime.');
+  }
+
+  if (CSRF_TTL_SECONDS < 60) {
+    throw new Error('CSRF_TTL_SECONDS must be at least 60 seconds.');
+  }
+
+  if (REGISTRATION_RESERVATION_TTL_SECONDS * 1000 <= dependencyTimeoutMs) {
+    throw new Error('The username reservation must outlast a dependency timeout.');
+  }
+}
+
 /** Default browser session lifetime: 5 days. */
 export const DEFAULT_SESSION_MS = 5 * 24 * 60 * 60 * 1000;
 

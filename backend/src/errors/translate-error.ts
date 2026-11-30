@@ -1,6 +1,8 @@
 import { ZodError } from 'zod';
 
-import { ApplicationError, ErrorCodes, type ErrorDetail } from './application-error';
+import { ApplicationError, ErrorCodes } from './application-error';
+
+import type { ErrorDetail } from './application-error';
 
 /**
  * Converts an unknown failure into a client-safe application error.

@@ -1,13 +1,34 @@
-import { z } from 'zod';
+import { browserRegistrationSchema } from './browser-registration';
+import { forgotPasswordSchema } from './forgot-password';
+import { internalRegistrationSchema } from './internal-registration';
+import { loginSchema } from './login';
+import { resendVerificationSchema } from './resend-verification';
+import { roleChangeSchema } from './role-change';
+import { statusChangeSchema } from './status-change';
 
+import type { BrowserRegistrationRequest } from './browser-registration';
+import type { ForgotPasswordRequest } from './forgot-password';
+import type { InternalRegistrationRequest } from './internal-registration';
+import type { LoginRequest } from './login';
+import type { ResendVerificationRequest } from './resend-verification';
+import type { RoleChangeRequest } from './role-change';
+import type { StatusChangeRequest } from './status-change';
 import type { PasswordPolicy } from '../utilities/password';
-import { getPasswordValidationError } from '../utilities/password';
-import { getUsernameValidationError } from '../utilities/username';
-import { isPlausibleEmail, normalizeEmail } from '../utilities/email';
+import type { z } from 'zod';
+
+export type {
+  BrowserRegistrationRequest,
+  ForgotPasswordRequest,
+  InternalRegistrationRequest,
+  LoginRequest,
+  ResendVerificationRequest,
+  RoleChangeRequest,
+  StatusChangeRequest,
+};
 
 /**
- * Request schemas for the public and internal API.
- * Objects are strict so a client cannot submit a role, status, or other unsupported field.
+ * Schemas assembled for the controllers.
+ * Each request owns its schema. This type only groups them.
  */
 export type RequestSchemas = {
   internalRegistration: z.ZodType<InternalRegistrationRequest>;
@@ -19,106 +40,20 @@ export type RequestSchemas = {
   roleChange: z.ZodType<RoleChangeRequest>;
 };
 
-export type InternalRegistrationRequest = {
-  username: string;
-  password: string;
-  email?: string;
-};
-
-export type BrowserRegistrationRequest = {
-  username: string;
-  email: string;
-  password: string;
-  confirmPassword: string;
-};
-
-export type LoginRequest = {
-  username: string;
-  password: string;
-};
-
-export type ForgotPasswordRequest = {
-  identifier: string;
-};
-
-export type ResendVerificationRequest = {
-  username: string;
-  password: string;
-};
-
-export type StatusChangeRequest = {
-  status: 'active' | 'denied';
-};
-
-export type RoleChangeRequest = {
-  role: 'user' | 'admin';
-};
-
 /**
- * Builds the request schemas from the configured password policy.
+ * Builds every request schema from the configured password policy.
  *
  * @param policy Minimum and maximum password length.
- * @returns Strict Zod schemas used by controllers.
+ * @returns Schemas used by the controllers.
  */
 export function createRequestSchemas(policy: PasswordPolicy): RequestSchemas {
-  const username = z.string().superRefine((value, context) => {
-    const message = getUsernameValidationError(value);
-    if (message) {
-      context.addIssue({ code: 'custom', message });
-    }
-  });
-
-  const password = z.string().superRefine((value, context) => {
-    const message = getPasswordValidationError(value, policy);
-    if (message) {
-      context.addIssue({ code: 'custom', message });
-    }
-  });
-
-  const email = z.string().superRefine((value, context) => {
-    if (!isPlausibleEmail(normalizeEmail(value))) {
-      context.addIssue({ code: 'custom', message: 'Enter a valid email address.' });
-    }
-  });
-
   return {
-    internalRegistration: z.strictObject({
-      username,
-      password,
-      email: email.optional(),
-    }),
-    browserRegistration: z
-      .strictObject({
-        username,
-        email,
-        password,
-        confirmPassword: z.string(),
-      })
-      .superRefine((value, context) => {
-        if (value.password !== value.confirmPassword) {
-          context.addIssue({
-            code: 'custom',
-            path: ['confirmPassword'],
-            message: 'Passwords do not match.',
-          });
-        }
-      }),
-    login: z.strictObject({
-      username,
-      password,
-    }),
-    forgotPassword: z.strictObject({
-      identifier: z.string().min(1).max(254),
-    }),
-    resendVerification: z.strictObject({
-      username,
-      password,
-    }),
-    statusChange: z.strictObject({
-      status: z.enum(['active', 'denied']),
-    }),
-    roleChange: z.strictObject({
-      role: z.enum(['user', 'admin']),
-    }),
+    internalRegistration: internalRegistrationSchema(policy),
+    browserRegistration: browserRegistrationSchema(policy),
+    login: loginSchema(policy),
+    forgotPassword: forgotPasswordSchema(),
+    resendVerification: resendVerificationSchema(policy),
+    statusChange: statusChangeSchema(),
+    roleChange: roleChangeSchema(),
   };
 }

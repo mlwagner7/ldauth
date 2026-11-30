@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  assertTimeLimits,
   CSRF_TTL_SECONDS,
   DEFAULT_SESSION_MS,
   DEFAULT_SYNTHETIC_EMAIL_DOMAIN,
@@ -146,9 +147,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const swaggerEnabled = value.SWAGGER_ENABLED ?? !production;
   const logLevel = value.LOG_LEVEL ?? (production ? 'info' : 'debug');
 
+  if (value.FIREBASE_AUTH_EMULATOR_HOST) {
+    assertLocalEmulatorHost(value.FIREBASE_AUTH_EMULATOR_HOST);
+  }
+
   if (production && value.FIREBASE_AUTH_EMULATOR_HOST) {
     throw new Error('FIREBASE_AUTH_EMULATOR_HOST cannot be set when NODE_ENV is production.');
   }
+
+  assertTimeLimits(value.DEPENDENCY_TIMEOUT_MS);
 
   if (production && (!value.FIREBASE_CLIENT_EMAIL || !value.FIREBASE_PRIVATE_KEY)) {
     throw new Error('Firebase service-account credentials are required in production.');
@@ -229,6 +236,43 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
  * @param production When true, every origin must use HTTPS.
  * @returns Normalized origins without paths or trailing slashes.
  */
+const localEmulatorHosts = new Set(['localhost', '127.0.0.1', '::1', 'host.docker.internal']);
+
+/**
+ * Rejects an Auth emulator host that is not on this machine or the local Docker host.
+ * The emulator is a development stand-in and must not be pointed at another network.
+ *
+ * @param host Host and port from FIREBASE_AUTH_EMULATOR_HOST.
+ */
+export function assertLocalEmulatorHost(host: string): void {
+  const hostname = emulatorHostname(host);
+  if (!localEmulatorHosts.has(hostname)) {
+    throw new Error(
+      'FIREBASE_AUTH_EMULATOR_HOST must be localhost, 127.0.0.1, or host.docker.internal.',
+    );
+  }
+}
+
+/**
+ * Reads the hostname from an emulator host value.
+ *
+ * @param host Host, with an optional port.
+ * @returns Hostname without the port.
+ */
+function emulatorHostname(host: string): string {
+  if (host.startsWith('[')) {
+    const end = host.indexOf(']');
+    return end > 1 ? host.slice(1, end) : host;
+  }
+
+  const colon = host.lastIndexOf(':');
+  if (colon > 0 && /^\d+$/.test(host.slice(colon + 1))) {
+    return host.slice(0, colon);
+  }
+
+  return host;
+}
+
 function parseOrigins(raw: string, production: boolean): string[] {
   const origins = raw
     .split(',')
