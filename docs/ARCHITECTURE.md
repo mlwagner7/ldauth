@@ -95,14 +95,14 @@ sequenceDiagram
   API->>Redis: Load user by normalized username
   API->>Firebase: signInWithPassword
   alt Account is not active
-    API-->>Client: 403 and no session cookie
+    API-->>Client: 403 and no token
   else Account is active
-    API->>Firebase: createSessionCookie
-    API-->>Client: 200 and host-only cookie
+    API->>Firebase: Write the role claim, then mint an ID token
+    API-->>Client: 200, the ID token, and a host-only refresh cookie
   end
 ```
 
-An unknown name and a wrong password get the same 401 message. A waiting or denied person gets 403 only after the password was right, so the website can show the waiting page. A wrong password does not tell you whether the name exists.
+An unknown name and a wrong password get the same 401 message. A waiting or denied person gets 403 only after the password was right, so the website can show the waiting page. A wrong password does not tell you whether the name exists. The ID token is a Firebase JWT. Its `role` claim is `user` or `admin`, copied from Redis at the moment the token is minted.
 
 ## Protected administration
 
@@ -113,15 +113,15 @@ sequenceDiagram
   participant Firebase
   participant Redis
 
-  Browser->>API: Cookie, origin, and CSRF token
-  API->>Firebase: verifySessionCookie with revocation check
+  Browser->>API: Bearer token, origin, and CSRF token
+  API->>Firebase: verifyIdToken with revocation check
   API->>Redis: Load user by Firebase UID
   API->>API: Require active admin
   API->>Redis: Run the requested script
   API-->>Browser: 200 or 403 or 409
 ```
 
-Every protected request asks Firebase "is this sticker real and not cancelled?", then Redis "who is this?", then "are they active?", then "are they an admin?". If Firebase or Redis cannot be asked, the answer is 503. The program does not shrug and let the person in.
+Every protected request asks Firebase "is this token real and not cancelled?", then Redis "who is this?", then "are they active?", then "are they an admin?". The role on the token is not the role this API obeys. Redis is. If Firebase or Redis cannot be asked, the answer is 503. The program does not shrug and let the person in.
 
 ## Approval and role changes
 
@@ -144,11 +144,13 @@ Fake addresses skip the mailbox check. Real addresses do not.
 sequenceDiagram
   participant Admin
   participant API
+  participant Firebase
   participant Redis
 
   Admin->>API: PATCH role
   API->>Redis: Change role unless this is the last active admin
-  Note over Redis: The next request reads the new role
+  API->>Firebase: Write the new role claim
+  Note over Redis: The next request to this API reads the new role
   API-->>Admin: Updated user or 409
 ```
 
@@ -156,13 +158,15 @@ The role script and the status script update the admin counter in the same step 
 
 ## Sessions, CSRF, and trust boundaries
 
-Browser login sets a sticker named `ldauth_session`. JavaScript on the page cannot read it. It applies to the whole door, and it has no `Domain`, so it stays on the door's address. Production also marks it `Secure`, which means "only over HTTPS." `SameSite=Lax` lets the website subdomain send it, because both names are in the `mattwagner.ca` neighborhood. A website outside that neighborhood does not get the sticker on a cross-site form post.
+Browser login returns a Firebase ID token and sets a cookie named `ldauth_refresh`. The ID token is what the website sends on later requests, in the `Authorization: Bearer` header. The page keeps that token in memory. It is not written to `localStorage`. The refresh cookie is the long-lived secret. JavaScript on the page cannot read it. It has no `Domain`, so it stays on the door's address. Production also marks it `Secure`, which means "only over HTTPS." `SameSite=Lax` lets the website subdomain send it, because both names are in the `mattwagner.ca` neighborhood. A website outside that neighborhood does not get the cookie on a cross-site form post.
 
-The handshake cookie `ldauth_csrf` only stores a random id. Redis stores a hash of the real token. The raw token comes back in the JSON answer and the website remembers it. The website cannot read the door's cookies, so the older "put the same secret in two cookies" trick does not work here.
+The ID token expires after about an hour. `POST /api/v1/auth/refresh` trades the refresh cookie for a new ID token. If Redis has a newer role, that call writes the claim and the new token carries it. An old token keeps the role it was born with. `POST /api/v1/auth/validate` is the illustration for another application: send the bearer token, and the answer is `{ valid, role, roleChanged }` or `{ valid: false }`. `role` is the Redis role. `roleChanged` means the claim on that token is behind Redis. Nothing calls that route yet, and this API does not push a notice when a role changes.
+
+The handshake cookie `ldauth_csrf` only stores a random id. Redis stores a hash of the real token. The raw token comes back in the JSON answer and the website remembers it. The website cannot read the door's cookies, so the older "put the same secret in two cookies" trick does not work here. The validate route does not use that handshake, because a future caller would not have the browser cookie.
 
 Internal programs send `X-Internal-Service-Key`. That header skips the browser origin check and the handshake. It does not make the caller an administrator. `POST /api/v1/users` requires the key. Browser signup is a different URL.
 
-Sign-out throws away the sticker and tells Firebase to cancel that person's refresh tokens. The next check asks Firebase to honor cancellations. A copied sticker fails after that. Cancellation covers every Firebase session for that person, not one browser. If the cancellation call fails, the sticker is still thrown away and the answer is 503.
+Sign-out throws away the refresh cookie and tells Firebase to cancel that person's refresh tokens. The next check asks Firebase to honor cancellations. A copied ID token fails after that. Cancellation covers every Firebase session for that person, not one browser. If the cancellation call fails, the cookie is still thrown away and the answer is 503.
 
 ## Errors, logging, and lifecycle
 
@@ -176,7 +180,7 @@ The server listens on `0.0.0.0`. On `SIGINT` or `SIGTERM` it stops accepting req
 
 ## Scaling and trade-offs
 
-You can run more copies of the door. They share one Redis and one Firebase project. Speed limits and username locks stay correct because they live in Redis. Each protected request asks Firebase whether the sticker was cancelled. That extra call is the price of sign-out that the server can enforce.
+You can run more copies of the door. They share one Redis and one Firebase project. Speed limits and username locks stay correct because they live in Redis. Each protected request asks Firebase whether the ID token was cancelled. That extra call is the price of sign-out that the server can enforce.
 
 The shape is one door program plus one static website. It does not invent its own password storage, its own JWT, a two-database transaction, or a big permission system. The leftover risk is that Firebase and Redis can disagree.
 

@@ -14,6 +14,8 @@ export const logRedactPaths = [
   '*.confirmPassword',
   'idToken',
   '*.idToken',
+  'accessToken',
+  '*.accessToken',
   'refreshToken',
   '*.refreshToken',
   'sessionCookie',

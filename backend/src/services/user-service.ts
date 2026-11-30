@@ -152,6 +152,8 @@ export class UserService {
       );
     }
 
+    await this.assignRoleClaim(stored.firebaseUid, stored.role, context);
+
     if (emailIdentity.kind === 'real') {
       await this.sendVerificationBestEffort(emailIdentity.email, input.password, context);
     }
@@ -326,6 +328,33 @@ export class UserService {
       },
       'registration needs manual recovery',
     );
+  }
+
+  /**
+   * Copies the Redis role onto the Firebase user.
+   * A failure is logged and does not roll the account back. Sign-in writes the claim again before it mints a token.
+   *
+   * @param uid Firebase UID.
+   * @param role Role stored for the new account.
+   * @param context Correlation data for logs.
+   */
+  private async assignRoleClaim(
+    uid: string,
+    role: UserRecord['role'],
+    context: RequestContext,
+  ): Promise<void> {
+    try {
+      await this.firebase.setRoleClaim(uid, role);
+    } catch (error) {
+      this.logger.error(
+        {
+          event: 'role_claim_failed',
+          requestId: context.requestId,
+          causeName: error instanceof Error ? error.name : 'unknown',
+        },
+        'role claim was not written',
+      );
+    }
   }
 
   /**

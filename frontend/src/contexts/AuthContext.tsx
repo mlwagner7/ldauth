@@ -9,7 +9,7 @@ import type { AuthContextValue } from './auth-state';
 
 /**
  * Holds the signed-in user for the portal.
- * The session cookie is not readable here. The API is the source of the displayed account.
+ * The ID token stays inside the API client. The displayed account comes from the API.
  *
  * @param props Provider children.
  * @returns Context provider.

@@ -33,6 +33,7 @@ describe('registration service', () => {
     expect(user.normalizedUsername).toBe('ada.lovelace');
     expect(firebase.created[0]?.emailVerified).toBe(false);
     expect(firebase.verificationEmails).toBe(1);
+    expect(firebase.claims.get(user.firebaseUid)).toBe('user');
   });
 
   it('uses a synthetic identity when an internal account has no email', async () => {
@@ -107,34 +108,46 @@ describe('registration service', () => {
 describe('authentication service', () => {
   const authorization = new AuthorizationService();
 
-  it('returns a session for an active account', async () => {
+  it('returns an access token whose role claim matches Redis', async () => {
     const users = new FakeUsers();
     const firebase = new FakeFirebase();
     await seed(users, firebase, { status: 'active' });
-    const service = new AuthenticationService(
-      users,
-      firebase,
-      authorization,
-      testConfig(),
-      silentLogger(),
-    );
+    const service = new AuthenticationService(users, firebase, authorization, silentLogger());
 
     const result = await service.authenticate({ username: 'Ada.Lovelace', password }, context);
-    expect(result.sessionCookie).toBe('session-cookie');
+    expect(result.accessToken).toBe('access.uid-1.user');
+    expect(result.refreshToken).toBe('refresh-uid-1');
     expect(result.user.role).toBe('user');
+  });
+
+  it('reports a role change while the presented token still carries the old claim', async () => {
+    const users = new FakeUsers();
+    const firebase = new FakeFirebase();
+    await seed(users, firebase, { status: 'active' });
+    const service = new AuthenticationService(users, firebase, authorization, silentLogger());
+    const result = await service.authenticate({ username: 'Ada.Lovelace', password }, context);
+    users.users.get('user-1')!.role = 'admin';
+
+    await expect(service.validateAccessToken(result.accessToken)).resolves.toEqual({
+      valid: true,
+      role: 'admin',
+      roleChanged: true,
+    });
+
+    const refreshed = await service.refresh(result.refreshToken, context);
+    expect(refreshed.accessToken).toBe('access.uid-1.admin');
+    await expect(service.validateAccessToken(refreshed.accessToken)).resolves.toEqual({
+      valid: true,
+      role: 'admin',
+      roleChanged: false,
+    });
   });
 
   it('returns the same error for an unknown user and a bad password', async () => {
     const users = new FakeUsers();
     const firebase = new FakeFirebase();
     await seed(users, firebase, { status: 'active' });
-    const service = new AuthenticationService(
-      users,
-      firebase,
-      authorization,
-      testConfig(),
-      silentLogger(),
-    );
+    const service = new AuthenticationService(users, firebase, authorization, silentLogger());
 
     await expect(
       service.authenticate({ username: 'missing.user', password }, context),
@@ -151,13 +164,7 @@ describe('authentication service', () => {
     const users = new FakeUsers();
     const firebase = new FakeFirebase();
     await seed(users, firebase, { status: 'pending' });
-    const service = new AuthenticationService(
-      users,
-      firebase,
-      authorization,
-      testConfig(),
-      silentLogger(),
-    );
+    const service = new AuthenticationService(users, firebase, authorization, silentLogger());
 
     await expect(
       service.authenticate({ username: 'Ada.Lovelace', password }, context),
@@ -165,7 +172,7 @@ describe('authentication service', () => {
       statusCode: 403,
       code: ErrorCodes.accountPending,
     });
-    expect(firebase.sessions).toBe(0);
+    expect(firebase.exchanges).toBe(0);
 
     users.users.get('user-1')!.status = 'denied';
     await expect(
@@ -180,11 +187,13 @@ describe('authentication service', () => {
       new FakeUsers(),
       new FakeFirebase(),
       authorization,
-      testConfig(),
       silentLogger(),
     );
 
-    await expect(service.verifySession('cookie')).rejects.toMatchObject({ statusCode: 401 });
+    await expect(service.verifyAccessToken('access.missing-uid.user')).rejects.toMatchObject({
+      statusCode: 401,
+    });
+    await expect(service.validateAccessToken('not-a-token')).resolves.toEqual({ valid: false });
   });
 });
 
@@ -398,8 +407,22 @@ class FakeUsers implements UserStore {
     return [...this.users.values()];
   }
 
-  async changeRole(): Promise<'ok' | 'last_admin'> {
-    return this.roleResult;
+  async changeRole(input: {
+    userId: string;
+    role: 'user' | 'admin';
+    updatedAt: string;
+  }): Promise<'ok' | 'last_admin'> {
+    if (this.roleResult !== 'ok') {
+      return this.roleResult;
+    }
+
+    const user = this.users.get(input.userId);
+    if (user) {
+      user.role = input.role;
+      user.updatedAt = input.updatedAt;
+    }
+
+    return 'ok';
   }
 
   async changeStatus(input: {
@@ -461,7 +484,8 @@ class FakeFirebase implements IdentityProvider {
   failCreate = false;
   verificationEmails = 0;
   passwordResets = 0;
-  sessions = 0;
+  exchanges = 0;
+  readonly claims = new Map<string, 'user' | 'admin'>();
 
   async createIdentity(input: {
     email: string;
@@ -521,7 +545,7 @@ class FakeFirebase implements IdentityProvider {
   async verifyPassword(
     email: string,
     passwordValue: string,
-  ): Promise<{ uid: string; idToken: string }> {
+  ): Promise<{ uid: string; refreshToken: string }> {
     const found = this.created.find(
       (identity) => identity.email === email && identity.password === passwordValue,
     );
@@ -533,16 +557,57 @@ class FakeFirebase implements IdentityProvider {
       );
     }
 
-    return { uid: found.uid, idToken: 'id-token' };
+    return { uid: found.uid, refreshToken: `refresh-${found.uid}` };
   }
 
-  async createSession(): Promise<string> {
-    this.sessions += 1;
-    return 'session-cookie';
+  async setRoleClaim(uid: string, role: 'user' | 'admin'): Promise<void> {
+    this.claims.set(uid, role);
   }
 
-  async verifySession(): Promise<{ uid: string }> {
-    return { uid: 'missing-uid' };
+  async exchangeRefreshToken(refreshToken: string): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    expiresInSeconds: number;
+    uid: string;
+    role: 'user' | 'admin' | null;
+  }> {
+    this.exchanges += 1;
+    const uid = refreshToken.startsWith('refresh-') ? refreshToken.slice('refresh-'.length) : '';
+    const known = this.created.some((identity) => identity.uid === uid);
+    if (!known) {
+      throw new ApplicationError(
+        401,
+        ErrorCodes.authenticationRequired,
+        'Authentication is required.',
+      );
+    }
+
+    const role = this.claims.get(uid) ?? null;
+    return {
+      accessToken: `access.${uid}.${role ?? 'none'}`,
+      refreshToken,
+      expiresInSeconds: 3600,
+      uid,
+      role,
+    };
+  }
+
+  async verifyAccessToken(
+    accessToken: string,
+  ): Promise<{ uid: string; role: 'user' | 'admin' | null }> {
+    const [prefix, uid, role] = accessToken.split('.');
+    if (prefix !== 'access' || !uid) {
+      throw new ApplicationError(
+        401,
+        ErrorCodes.authenticationRequired,
+        'Authentication is required.',
+      );
+    }
+
+    return {
+      uid,
+      role: role === 'admin' || role === 'user' ? role : null,
+    };
   }
 
   async revokeSessions(): Promise<void> {

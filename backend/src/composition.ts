@@ -86,7 +86,7 @@ export function createDependencies(
   const csrfTokens = new CsrfRepository(redis, config, logger);
   const authorization = new AuthorizationService();
   const userService = new UserService(users, firebase, config, logger);
-  const authentication = new AuthenticationService(users, firebase, authorization, config, logger);
+  const authentication = new AuthenticationService(users, firebase, authorization, logger);
   const administration = new UserAdministrationService(
     users,
     firebase,

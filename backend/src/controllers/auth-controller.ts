@@ -1,6 +1,6 @@
-import { CSRF_COOKIE_NAME, SESSION_COOKIE_NAME } from '../config/constants';
+import { CSRF_COOKIE_NAME, REFRESH_COOKIE_NAME } from '../config/constants';
 import { ApplicationError, ErrorCodes } from '../errors/application-error';
-import { cookieOptions } from '../middleware/security-middleware';
+import { cookieOptions, readBearerToken } from '../middleware/security-middleware';
 import { toPublicUser } from '../models/user';
 import { requestId } from './http';
 
@@ -88,8 +88,9 @@ export class AuthController {
   };
 
   /**
+  /**
    * Authenticates a username and password.
-   * A browser call receives a session cookie. An internal call can ignore the cookie.
+   * The response carries the ID token. The refresh token is set as an HTTP-only cookie.
    * Bad credentials return 401. Pending and denied accounts return 403 after the password is accepted.
    *
    * @param request HTTP request.
@@ -102,19 +103,87 @@ export class AuthController {
       const result = await this.authentication.authenticate(body, {
         requestId: requestId(response),
       });
-      response.cookie(
-        SESSION_COOKIE_NAME,
-        result.sessionCookie,
-        cookieOptions(this.config, this.config.sessionExpirationMs),
-      );
-      response.status(200).json({ user: toPublicUser(result.user) });
+      this.setRefreshCookie(response, result.refreshToken);
+      response.status(200).json({
+        user: toPublicUser(result.user),
+        accessToken: result.accessToken,
+        expiresIn: result.expiresInSeconds,
+      });
     } catch (error) {
       next(error);
     }
   };
 
   /**
-   * Clears the browser session and revokes Firebase refresh tokens.
+   * Mints a new ID token from the refresh cookie.
+   * The cookie is replaced when Firebase rotates the refresh token.
+   *
+   * @param request HTTP request.
+   * @param response HTTP response.
+   * @param next Error continuation.
+   */
+  refresh = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
+    try {
+      const refreshToken = request.cookies?.[REFRESH_COOKIE_NAME];
+      if (typeof refreshToken !== 'string' || refreshToken.length === 0) {
+        throw new ApplicationError(
+          401,
+          ErrorCodes.authenticationRequired,
+          'Authentication is required.',
+        );
+      }
+
+      const result = await this.authentication.refresh(refreshToken, {
+        requestId: requestId(response),
+      });
+      this.setRefreshCookie(response, result.refreshToken);
+      response.status(200).json({
+        user: toPublicUser(result.user),
+        accessToken: result.accessToken,
+        expiresIn: result.expiresInSeconds,
+      });
+    } catch (error) {
+      if (
+        error instanceof ApplicationError &&
+        (error.statusCode === 401 || error.statusCode === 403)
+      ) {
+        response.clearCookie(REFRESH_COOKIE_NAME, cookieOptions(this.config, 0));
+      }
+
+      next(error);
+    }
+  };
+
+  /**
+   * Checks an ID token for a third-party caller.
+   * The body says whether the token is currently usable and whether its role claim is behind Redis.
+   * This route illustrates that check. No other application calls it yet.
+   *
+   * @param request HTTP request.
+   * @param response HTTP response.
+   * @param next Error continuation.
+   */
+  validateToken = async (
+    request: Request,
+    response: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const accessToken = readBearerToken(request);
+      if (!accessToken) {
+        response.status(200).json({ valid: false });
+        return;
+      }
+
+      const result = await this.authentication.validateAccessToken(accessToken);
+      response.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * Clears the refresh cookie and revokes Firebase refresh tokens.
    * The cookie is cleared even when revocation fails. Revocation failure is still reported as 503.
    *
    * @param request HTTP request.
@@ -124,7 +193,7 @@ export class AuthController {
   logout = async (_request: Request, response: Response, next: NextFunction): Promise<void> => {
     try {
       const user = response.locals.user;
-      response.clearCookie(SESSION_COOKIE_NAME, cookieOptions(this.config, 0));
+      response.clearCookie(REFRESH_COOKIE_NAME, cookieOptions(this.config, 0));
       if (!user) {
         throw new ApplicationError(
           401,
@@ -183,4 +252,18 @@ export class AuthController {
       next(error);
     }
   };
+
+  /**
+   * Stores the refresh token in a host-only HTTP-only cookie.
+   *
+   * @param response HTTP response.
+   * @param refreshToken Firebase refresh token. It is not written to the JSON body.
+   */
+  private setRefreshCookie(response: Response, refreshToken: string): void {
+    response.cookie(
+      REFRESH_COOKIE_NAME,
+      refreshToken,
+      cookieOptions(this.config, this.config.sessionExpirationMs),
+    );
+  }
 }
