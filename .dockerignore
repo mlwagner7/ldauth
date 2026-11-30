@@ -1,0 +1,16 @@
+.git
+node_modules
+**/node_modules
+**/dist
+**/coverage
+private
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+*.log
+.firebase
+*.md
+!README.md
+!docs/**

@@ -1,0 +1,74 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Artifact Registry Docker credentials
+        run: gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
+
+      - name: Build and push the API image
+        run: |
+          IMAGE="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.ARTIFACT_REPOSITORY }}/ldauth:${{ github.sha }}"
+          docker build -f backend/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "BACKEND_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Build and push the portal image
+        run: |
+          IMAGE="${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.ARTIFACT_REPOSITORY }}/ldauthui:${{ github.sha }}"
+          docker build -f frontend/Dockerfile --build-arg VITE_API_BASE_URL=https://ldauth.mattwagner.ca -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "FRONTEND_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy the API
+        run: |
+          gcloud run deploy ldauth \
+            --image "$BACKEND_IMAGE" \
+            --region "${{ vars.GCP_REGION }}" \
+            --platform managed \
+            --allow-unauthenticated \
+            --port 8080 \
+            --set-env-vars "NODE_ENV=production,PORT=8080,TRUST_PROXY=true,COOKIE_SECURE=true,COOKIE_SAMESITE=lax,SWAGGER_ENABLED=true,FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID }},CORS_ALLOWED_ORIGINS=https://ldauthui.mattwagner.ca" \
+            --set-secrets "REDIS_URL=redis-url:latest,INTERNAL_SERVICE_API_KEY=internal-service-api-key:latest,FIREBASE_API_KEY=firebase-api-key:latest,FIREBASE_CLIENT_EMAIL=firebase-client-email:latest,FIREBASE_PRIVATE_KEY=firebase-private-key:latest"
+
+      - name: Deploy the portal
+        run: |
+          gcloud run deploy ldauthui \
+            --image "$FRONTEND_IMAGE" \
+            --region "${{ vars.GCP_REGION }}" \
+            --platform managed \
+            --allow-unauthenticated \
+            --port 8080
+
+      - name: Smoke test the Cloud Run URLs
+        run: |
+          BACKEND_URL="$(gcloud run services describe ldauth --region "${{ vars.GCP_REGION }}" --format 'value(status.url)')"
+          FRONTEND_URL="$(gcloud run services describe ldauthui --region "${{ vars.GCP_REGION }}" --format 'value(status.url)')"
+          curl --fail --show-error "$BACKEND_URL/health/live"
+          curl --fail --show-error "$FRONTEND_URL/"
