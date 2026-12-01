@@ -89,7 +89,8 @@ export class UserAdministrationService {
   /**
    * Promotes a user to admin or demotes an admin to user.
    * The last active administrator cannot be demoted. The Redis script enforces that under concurrent requests.
-   * The new role is read from Redis on the next protected request. The existing session cookie is not a role cache.
+   * The new role is written to Redis and to the Firebase custom claim.
+   * This API reads Redis on the next protected request. An ID token keeps the previous claim until it is minted again.
    *
    * @param actor Authenticated administrator.
    * @param userId Target application user id.
@@ -121,6 +122,7 @@ export class UserAdministrationService {
     }
 
     const updated = await this.requireUser(userId);
+    await this.firebase.setRoleClaim(updated.firebaseUid, updated.role);
     this.audit(context, actor, updated, 'account_role_changed', target.role, updated.role);
     return updated;
   }
@@ -257,6 +259,19 @@ export class UserAdministrationService {
         503,
         ErrorCodes.registrationIncomplete,
         'The administrator could not be provisioned.',
+      );
+    }
+
+    try {
+      await this.firebase.setRoleClaim(stored.firebaseUid, stored.role);
+    } catch (error) {
+      this.logger.error(
+        {
+          event: 'role_claim_failed',
+          firebaseUid: stored.firebaseUid,
+          causeName: error instanceof Error ? error.name : 'unknown',
+        },
+        'role claim was not written',
       );
     }
 

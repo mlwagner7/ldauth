@@ -8,7 +8,6 @@ import {
   CSRF_COOKIE_NAME,
   CSRF_HEADER_NAME,
   INTERNAL_SERVICE_HEADER_NAME,
-  SESSION_COOKIE_NAME,
 } from '../config/constants';
 import { ApplicationError, ErrorCodes } from '../errors/application-error';
 import type { CsrfRepository } from '../repositories/csrf-repository';
@@ -19,7 +18,7 @@ import { safeEqual } from '../utilities/secret';
 import { clientAddress, rateLimitSubject } from '../utilities/client-address';
 
 /**
- * Cookie attributes for the session and CSRF cookies.
+ * Cookie attributes for the refresh and CSRF cookies.
  * Domain is omitted so the cookie is host-only and is not sent to other mattwagner.ca hosts.
  *
  * @param config Application configuration.
@@ -253,9 +252,29 @@ export function browserProtection(
 }
 
 /**
- * Requires a verified Firebase session and an active Redis user.
+ * Reads a bearer token from the Authorization header.
  *
- * @param authentication Session verification service.
+ * @param request HTTP request.
+ * @returns The token, or null when the header is missing or not a single bearer token.
+ */
+export function readBearerToken(request: Request): string | null {
+  const header = request.get('authorization');
+  if (!header) {
+    return null;
+  }
+
+  const [scheme, token, extra] = header.split(' ');
+  if (scheme?.toLowerCase() !== 'bearer' || !token || extra !== undefined) {
+    return null;
+  }
+
+  return token;
+}
+
+/**
+ * Requires a verified Firebase ID token and an active Redis user.
+ *
+ * @param authentication Token verification service.
  * @returns Express middleware.
  */
 export function requireUser(
@@ -263,8 +282,8 @@ export function requireUser(
 ): (req: Request, res: Response, next: NextFunction) => void {
   return async (request, response, next) => {
     try {
-      const sessionCookie = request.cookies?.[SESSION_COOKIE_NAME];
-      if (typeof sessionCookie !== 'string' || sessionCookie.length === 0) {
+      const accessToken = readBearerToken(request);
+      if (!accessToken) {
         throw new ApplicationError(
           401,
           ErrorCodes.authenticationRequired,
@@ -272,7 +291,7 @@ export function requireUser(
         );
       }
 
-      response.locals.user = await authentication.verifySession(sessionCookie);
+      response.locals.user = await authentication.verifyAccessToken(accessToken);
       next();
     } catch (error) {
       next(error);

@@ -8,7 +8,7 @@ export const openApiDocument = {
     title: 'ldauth API',
     version: '1.0.0',
     description:
-      'Authentication and authorization API. Firebase Authentication stores credentials. Redis stores application users, roles, and approval status. Successful registration and authentication return HTTP 200 because the original assignment requires 200 rather than 201.',
+      'Authentication and authorization API. Firebase Authentication stores credentials and mints ID tokens. The ID token carries a role claim. Redis stores application users, roles, and approval status and remains the source for this API. Successful registration and authentication return HTTP 200 because the original assignment requires 200 rather than 201.',
   },
   tags: [
     {
@@ -22,7 +22,7 @@ export const openApiDocument = {
     { name: 'Account', description: 'Authenticated user operations.' },
     {
       name: 'Administration',
-      description: 'Administrator operations. Requires an active admin session.',
+      description: 'Administrator operations. Requires an active administrator ID token.',
     },
     { name: 'Health', description: 'Process and dependency probes.' },
   ],
@@ -33,10 +33,11 @@ export const openApiDocument = {
         in: 'header',
         name: 'X-Internal-Service-Key',
       },
-      sessionCookie: {
-        type: 'apiKey',
-        in: 'cookie',
-        name: 'ldauth_session',
+      bearerAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description: 'Firebase ID token. The role custom claim is user or admin.',
       },
       csrfHeader: {
         type: 'apiKey',
@@ -177,7 +178,7 @@ export const openApiDocument = {
         tags: ['Browser', 'Internal'],
         summary: 'Authenticate with username and password',
         description:
-          'Browser callers send an origin and CSRF token and receive a host-only session cookie. Internal callers may send the service key instead and can ignore the cookie. Bad credentials return 401.',
+          'Browser callers send an origin and CSRF token. The response includes an ID token with the current role claim. The refresh token is set as the host-only ldauth_refresh cookie and is not in the JSON body. Internal callers may send the service key instead. Bad credentials return 401.',
         requestBody: {
           required: true,
           content: {
@@ -203,13 +204,42 @@ export const openApiDocument = {
         },
       },
     },
+    '/api/v1/auth/refresh': {
+      post: {
+        tags: ['Browser'],
+        summary: 'Mint a new ID token from the refresh cookie',
+        description:
+          'Rewrites the role claim when Redis has a newer role, then returns an ID token that contains the current role. The refresh cookie is rotated.',
+        security: [{ csrfHeader: [] }],
+        responses: {
+          '200': { description: 'A new ID token and the current user.' },
+          '401': { description: 'The refresh token is missing or revoked.' },
+          '403': { description: 'The account is pending or denied.' },
+        },
+      },
+    },
+    '/api/v1/auth/validate': {
+      post: {
+        tags: ['Account'],
+        summary: 'Validate an ID token for another application',
+        description:
+          'Illustration for a future third-party caller. Send the ID token as a bearer token. No CSRF token is required. valid is false when the token is missing, rejected, or the account is not active. role is the Redis role. roleChanged is true when the claim on this token is behind Redis. This API does not notify callers when the role changes later.',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '200': {
+            description:
+              'Body is { valid: true, role, roleChanged } or { valid: false }. A dependency outage is 503.',
+          },
+        },
+      },
+    },
     '/api/v1/auth/logout': {
       post: {
         tags: ['Account'],
         summary: 'Sign out',
-        security: [{ sessionCookie: [] }, { csrfHeader: [] }],
+        security: [{ bearerAuth: [] }, { csrfHeader: [] }],
         responses: {
-          '200': { description: 'Cookie cleared and Firebase refresh tokens revoked.' },
+          '200': { description: 'Refresh cookie cleared and Firebase refresh tokens revoked.' },
           '401': { description: 'Authentication is required.' },
         },
       },
@@ -235,7 +265,7 @@ export const openApiDocument = {
       get: {
         tags: ['Account'],
         summary: 'Current user',
-        security: [{ sessionCookie: [] }],
+        security: [{ bearerAuth: [] }],
         responses: {
           '200': { description: 'Authenticated active user.' },
           '401': { description: 'Authentication is required.' },
@@ -247,7 +277,7 @@ export const openApiDocument = {
       get: {
         tags: ['Administration'],
         summary: 'List users',
-        security: [{ sessionCookie: [] }],
+        security: [{ bearerAuth: [] }],
         responses: {
           '200': { description: 'Application users.' },
           '403': { description: 'The caller is not an active administrator.' },
@@ -258,7 +288,7 @@ export const openApiDocument = {
       patch: {
         tags: ['Administration'],
         summary: 'Approve or deny a user',
-        security: [{ sessionCookie: [] }, { csrfHeader: [] }],
+        security: [{ bearerAuth: [] }, { csrfHeader: [] }],
         parameters: [
           { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
         ],
@@ -275,13 +305,14 @@ export const openApiDocument = {
       patch: {
         tags: ['Administration'],
         summary: 'Change a user role',
-        security: [{ sessionCookie: [] }, { csrfHeader: [] }],
+        security: [{ bearerAuth: [] }, { csrfHeader: [] }],
         parameters: [
           { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
         ],
         responses: {
           '200': {
-            description: 'Role updated. The new role applies on the next protected request.',
+            description:
+              'Role updated in Redis and on the Firebase user. This API applies the Redis role on the next request. An existing ID token keeps the previous claim until refresh.',
           },
           '409': { description: 'The last active administrator cannot be demoted.' },
         },

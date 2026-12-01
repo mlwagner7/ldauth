@@ -3,7 +3,7 @@ import type { AccountRole, UserRecord } from '../models/user';
 
 /**
  * Authorization decisions that do not belong in a controller.
- * Redis is the source of role and status. A verified Firebase identity is not consulted here.
+ * Redis is the source of role and status for this API. The role claim on an ID token is a copy for other callers.
  */
 export class AuthorizationService {
   /**

@@ -45,7 +45,19 @@ export class PasswordResetService {
     }
 
     try {
-      await this.firebase.sendPasswordReset(user.email);
+      const result = await this.firebase.sendPasswordReset(user.email);
+      if (result === 'not_found') {
+        this.logger.info(
+          {
+            event: 'password_reset_skipped',
+            requestId: context.requestId,
+            reason: 'identity_not_found',
+          },
+          'password reset was not sent',
+        );
+        return;
+      }
+
       this.logger.info(
         { event: 'password_reset_requested', requestId: context.requestId, userId: user.id },
         'password reset requested',

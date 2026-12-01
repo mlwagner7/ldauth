@@ -1,4 +1,4 @@
-/** Authorization roles stored in Redis. Firebase custom claims are not used. */
+/** Authorization roles stored in Redis and copied onto the Firebase ID token as the `role` claim. */
 export const accountRoles = ['user', 'admin'] as const;
 export type AccountRole = (typeof accountRoles)[number];
 

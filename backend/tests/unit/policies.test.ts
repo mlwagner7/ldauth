@@ -174,12 +174,20 @@ describe('logging redaction', () => {
       },
     });
     const logger = pino(createLoggerOptions('info'), stream);
-    logger.info({ password: 'correct horse battery', sessionCookie: 'secret-cookie' }, 'event');
+    logger.info(
+      {
+        password: 'correct horse battery',
+        accessToken: 'secret-token',
+        sessionCookie: 'secret-cookie',
+      },
+      'event',
+    );
 
     const output = lines.join('');
     expect(output).toContain('[Redacted]');
     expect(output).not.toContain('correct horse battery');
     expect(output).not.toContain('secret-cookie');
+    expect(output).not.toContain('secret-token');
   });
 });
 

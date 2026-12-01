@@ -100,6 +100,31 @@ export function registerRoutes(app: Express, dependencies: RouteDependencies): v
   api.post('/users', registerLimit, requireInternalService(config, logger), users.create);
   api.post('/auth/register', registerLimit, protectBrowser, auth.register);
   api.post('/auth/login', loginLimit, optionalInternalService(config), protectBrowser, auth.login);
+  api.post(
+    '/auth/refresh',
+    rateLimit({
+      limits,
+      logger,
+      scope: 'refresh',
+      maxAttempts: config.rateLimit.loginMax,
+      windowSeconds: config.rateLimit.loginWindowSeconds,
+      subjects: addressSubject,
+    }),
+    protectBrowser,
+    auth.refresh,
+  );
+  api.post(
+    '/auth/validate',
+    rateLimit({
+      limits,
+      logger,
+      scope: 'validate',
+      maxAttempts: config.rateLimit.loginMax,
+      windowSeconds: config.rateLimit.loginWindowSeconds,
+      subjects: addressSubject,
+    }),
+    auth.validateToken,
+  );
   api.post('/auth/logout', authenticated, protectBrowser, auth.logout);
   api.post('/auth/forgot-password', recoveryLimit, protectBrowser, auth.forgotPassword);
   api.post('/auth/resend-verification', recoveryLimit, protectBrowser, auth.resendVerification);

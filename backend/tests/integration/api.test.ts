@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Express } from 'express';
-import request from 'supertest';
+import request, { type Response as SupertestResponse } from 'supertest';
 
 import { applyAuthEmulatorPasswordPolicy } from '../../scripts/auth-emulator-password-policy';
 import { createRuntime, type ApplicationRuntime } from '../../src/composition';
@@ -64,20 +64,13 @@ describe('authentication API', () => {
       .expect(403);
     expect(pendingLogin.body.error.code).toBe('account_pending');
 
-    const admin = request.agent(app);
-    const adminToken = await csrf(admin);
-    await admin
-      .post('/api/v1/auth/login')
-      .set('origin', origin)
-      .set('x-csrf-token', adminToken)
-      .send({ username: 'root.admin', password })
-      .expect(200);
-
+    const admin = await loginAdmin();
     const stored = await users.findByNormalizedUsername('ada.lovelace');
-    const approved = await admin
+    const approved = await admin.agent
       .patch(`/api/v1/admin/users/${stored?.id}/status`)
       .set('origin', origin)
-      .set('x-csrf-token', adminToken)
+      .set('authorization', bearer(admin.accessToken))
+      .set('x-csrf-token', admin.csrfToken)
       .send({ status: 'active' })
       .expect(200);
     expect(approved.body.user.status).toBe('active');
@@ -88,6 +81,9 @@ describe('authentication API', () => {
       .send({ username: 'Ada.Lovelace', password })
       .expect(200);
     expect(loggedIn.body.user.username).toBe('ada.lovelace');
+    expect(loggedIn.body.accessToken.split('.')).toHaveLength(3);
+    expect(roleClaim(loggedIn.body.accessToken)).toBe('user');
+    expect(loggedIn.body.refreshToken).toBeUndefined();
   });
 
   it('rejects a duplicate username and concurrent registration', async () => {
@@ -238,7 +234,8 @@ describe('authentication API', () => {
     const blocked = await admin.agent
       .patch(`/api/v1/admin/users/${stored?.id}/status`)
       .set('origin', origin)
-      .set('x-csrf-token', admin.token)
+      .set('authorization', bearer(admin.accessToken))
+      .set('x-csrf-token', admin.csrfToken)
       .send({ status: 'active' })
       .expect(409);
     expect(blocked.body.error.code).toBe('email_unverified');
@@ -249,35 +246,38 @@ describe('authentication API', () => {
     await admin.agent
       .patch(`/api/v1/admin/users/${stored?.id}/status`)
       .set('origin', origin)
-      .set('x-csrf-token', admin.token)
+      .set('authorization', bearer(admin.accessToken))
+      .set('x-csrf-token', admin.csrfToken)
       .send({ status: 'active' })
       .expect(200);
 
-    const session = request.agent(app);
-    const sessionToken = await csrf(session);
-    const loggedIn = await session
-      .post('/api/v1/auth/login')
-      .set('origin', origin)
-      .set('x-csrf-token', sessionToken)
-      .send({ username: 'radia.perlman', password })
-      .expect(200);
-
-    const setCookie = loggedIn.headers['set-cookie'];
+    const session = await loginAs('radia.perlman');
+    const setCookie = session.loginResponse.headers['set-cookie'];
     const cookie = Array.isArray(setCookie) ? setCookie.join(';') : (setCookie ?? '');
-    expect(cookie).toContain('ldauth_session');
+    expect(cookie).toContain('ldauth_refresh');
     expect(cookie.toLowerCase()).toContain('httponly');
     expect(cookie.toLowerCase()).toContain('samesite=lax');
     expect(cookie.toLowerCase()).not.toContain('domain=');
+    expect(roleClaim(session.accessToken)).toBe('user');
 
-    const profile = await session.get('/api/v1/users/me').expect(200);
+    const profile = await session.agent
+      .get('/api/v1/users/me')
+      .set('authorization', bearer(session.accessToken))
+      .expect(200);
     expect(profile.body.user.username).toBe('radia.perlman');
 
-    await session
+    // Firebase treats the sign-in time and the revocation time as whole seconds.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await session.agent
       .post('/api/v1/auth/logout')
       .set('origin', origin)
-      .set('x-csrf-token', sessionToken)
+      .set('authorization', bearer(session.accessToken))
+      .set('x-csrf-token', session.csrfToken)
       .expect(200);
-    await session.get('/api/v1/users/me').expect(401);
+    await session.agent
+      .get('/api/v1/users/me')
+      .set('authorization', bearer(session.accessToken))
+      .expect(401);
   });
 
   it('rejects a normal user and a demoted administrator from administrative routes', async () => {
@@ -293,40 +293,46 @@ describe('authentication API', () => {
     await admin.agent
       .patch(`/api/v1/admin/users/${stored?.id}/status`)
       .set('origin', origin)
-      .set('x-csrf-token', admin.token)
+      .set('authorization', bearer(admin.accessToken))
+      .set('x-csrf-token', admin.csrfToken)
       .send({ status: 'active' })
       .expect(200);
     await admin.agent
       .patch(`/api/v1/admin/users/${stored?.id}/role`)
       .set('origin', origin)
-      .set('x-csrf-token', admin.token)
+      .set('authorization', bearer(admin.accessToken))
+      .set('x-csrf-token', admin.csrfToken)
       .send({ role: 'admin' })
       .expect(200);
 
-    const promoted = request.agent(app);
-    const promotedToken = await csrf(promoted);
-    await promoted
-      .post('/api/v1/auth/login')
-      .set('origin', origin)
-      .set('x-csrf-token', promotedToken)
-      .send({ username: 'second.admin', password })
+    const promoted = await loginAs('second.admin');
+    await promoted.agent
+      .get('/api/v1/admin/users')
+      .set('authorization', bearer(promoted.accessToken))
       .expect(200);
-    await promoted.get('/api/v1/admin/users').expect(200);
 
     await admin.agent
       .patch(`/api/v1/admin/users/${stored?.id}/role`)
       .set('origin', origin)
-      .set('x-csrf-token', admin.token)
+      .set('authorization', bearer(admin.accessToken))
+      .set('x-csrf-token', admin.csrfToken)
       .send({ role: 'user' })
       .expect(200);
-    await promoted.get('/api/v1/admin/users').expect(403);
-    await promoted.get('/api/v1/users/me').expect(200);
+    await promoted.agent
+      .get('/api/v1/admin/users')
+      .set('authorization', bearer(promoted.accessToken))
+      .expect(403);
+    await promoted.agent
+      .get('/api/v1/users/me')
+      .set('authorization', bearer(promoted.accessToken))
+      .expect(200);
 
     const root = await users.findByNormalizedUsername('root.admin');
     const demotion = await admin.agent
       .patch(`/api/v1/admin/users/${root?.id}/role`)
       .set('origin', origin)
-      .set('x-csrf-token', admin.token)
+      .set('authorization', bearer(admin.accessToken))
+      .set('x-csrf-token', admin.csrfToken)
       .send({ role: 'user' })
       .expect(409);
     expect(demotion.body.error.code).toBe('last_administrator');
@@ -342,6 +348,68 @@ describe('authentication API', () => {
       .send({ identifier: 'nobody.here' })
       .expect(200);
     expect(response.body.message).toMatch(/If an account can receive email/);
+  });
+
+  it('validates a role claim and reports when Redis has a newer role', async () => {
+    await provisionAdmin();
+    await request(app)
+      .post('/api/v1/users')
+      .set('x-internal-service-key', internalKey)
+      .send({ username: 'grace.hopper', password })
+      .expect(200);
+
+    const stored = await users.findByNormalizedUsername('grace.hopper');
+    const admin = await loginAdmin();
+    await admin.agent
+      .patch(`/api/v1/admin/users/${stored?.id}/status`)
+      .set('origin', origin)
+      .set('authorization', bearer(admin.accessToken))
+      .set('x-csrf-token', admin.csrfToken)
+      .send({ status: 'active' })
+      .expect(200);
+
+    const session = await loginAs('grace.hopper');
+    const current = await request(app)
+      .post('/api/v1/auth/validate')
+      .set('authorization', bearer(session.accessToken))
+      .expect(200);
+    expect(current.body).toEqual({ valid: true, role: 'user', roleChanged: false });
+
+    await admin.agent
+      .patch(`/api/v1/admin/users/${stored?.id}/role`)
+      .set('origin', origin)
+      .set('authorization', bearer(admin.accessToken))
+      .set('x-csrf-token', admin.csrfToken)
+      .send({ role: 'admin' })
+      .expect(200);
+
+    const stale = await request(app)
+      .post('/api/v1/auth/validate')
+      .set('authorization', bearer(session.accessToken))
+      .expect(200);
+    expect(stale.body).toEqual({ valid: true, role: 'admin', roleChanged: true });
+    await session.agent
+      .get('/api/v1/admin/users')
+      .set('authorization', bearer(session.accessToken))
+      .expect(200);
+
+    const refreshed = await session.agent
+      .post('/api/v1/auth/refresh')
+      .set('origin', origin)
+      .set('x-csrf-token', session.csrfToken)
+      .expect(200);
+    expect(roleClaim(refreshed.body.accessToken)).toBe('admin');
+    const updated = await request(app)
+      .post('/api/v1/auth/validate')
+      .set('authorization', bearer(refreshed.body.accessToken))
+      .expect(200);
+    expect(updated.body).toEqual({ valid: true, role: 'admin', roleChanged: false });
+
+    const rejected = await request(app)
+      .post('/api/v1/auth/validate')
+      .set('authorization', 'Bearer not-a-token')
+      .expect(200);
+    expect(rejected.body).toEqual({ valid: false });
   });
 
   it('rate limits repeated authentication attempts', async () => {
@@ -438,21 +506,68 @@ async function provisionAdmin(): Promise<void> {
   });
 }
 
+type BrowserSession = {
+  agent: ReturnType<typeof request.agent>;
+  csrfToken: string;
+  accessToken: string;
+  loginResponse: SupertestResponse;
+};
+
 /**
- * Signs in the provisioned administrator and keeps the session cookie.
+ * Formats a bearer header value.
  *
- * @returns Agent and CSRF token.
+ * @param accessToken Firebase ID token.
+ * @returns Authorization header value.
  */
-async function loginAdmin(): Promise<{ agent: ReturnType<typeof request.agent>; token: string }> {
+function bearer(accessToken: string): string {
+  return `Bearer ${accessToken}`;
+}
+
+/**
+ * Reads the role custom claim from an ID token payload without trusting it.
+ * Tests use this to show what the token carries. The API still verifies the signature.
+ *
+ * @param accessToken Firebase ID token.
+ * @returns Role claim, or undefined when the payload has none.
+ */
+function roleClaim(accessToken: string): string | undefined {
+  const segment = accessToken.split('.')[1] ?? '';
+  const payload = JSON.parse(Buffer.from(segment, 'base64url').toString('utf8')) as {
+    role?: string;
+  };
+  return payload.role;
+}
+
+/**
+ * Signs in through the browser contract and keeps the refresh cookie on the agent.
+ *
+ * @param username Account username.
+ * @returns Agent, CSRF token, and ID token.
+ */
+async function loginAs(username: string): Promise<BrowserSession> {
   const agent = request.agent(app);
-  const token = await csrf(agent);
-  await agent
+  const csrfToken = await csrf(agent);
+  const loginResponse = await agent
     .post('/api/v1/auth/login')
     .set('origin', origin)
-    .set('x-csrf-token', token)
-    .send({ username: 'root.admin', password })
+    .set('x-csrf-token', csrfToken)
+    .send({ username, password })
     .expect(200);
-  return { agent, token };
+  return {
+    agent,
+    csrfToken,
+    accessToken: loginResponse.body.accessToken as string,
+    loginResponse,
+  };
+}
+
+/**
+ * Signs in the provisioned administrator.
+ *
+ * @returns Browser session for the administrator.
+ */
+async function loginAdmin(): Promise<BrowserSession> {
+  return loginAs('root.admin');
 }
 
 /**

@@ -82,7 +82,13 @@ function corsOptions(config: AppConfig): cors.CorsOptions {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Request-Id', 'X-Internal-Service-Key'],
+    allowedHeaders: [
+      'Authorization',
+      'Content-Type',
+      'X-CSRF-Token',
+      'X-Request-Id',
+      'X-Internal-Service-Key',
+    ],
     maxAge: 600,
   };
 }

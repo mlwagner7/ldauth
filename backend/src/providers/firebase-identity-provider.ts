@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 
 import type { AppConfig } from '../config/environment';
 import { ApplicationError, ErrorCodes } from '../errors/application-error';
+import type { AccountRole } from '../models/user';
 import { withTimeout } from '../utilities/timeout';
 
 export type CreatedIdentity = {
@@ -23,18 +24,36 @@ const invalidCredentialCodes = new Set([
   'INVALID_EMAIL',
 ]);
 
-const invalidSessionCodes = new Set([
+const invalidAccessTokenCodes = new Set([
   'auth/argument-error',
   'auth/invalid-argument',
-  'auth/session-cookie-expired',
-  'auth/session-cookie-revoked',
-  'auth/invalid-session-cookie',
+  'auth/id-token-expired',
+  'auth/id-token-revoked',
+  'auth/invalid-id-token',
+  'auth/user-disabled',
+  'auth/user-not-found',
 ]);
+
+const invalidRefreshTokenCodes = new Set([
+  'INVALID_REFRESH_TOKEN',
+  'TOKEN_EXPIRED',
+  'USER_DISABLED',
+  'USER_NOT_FOUND',
+  'INVALID_GRANT',
+]);
+
+export type IssuedAccessToken = {
+  accessToken: string;
+  refreshToken: string;
+  expiresInSeconds: number;
+  uid: string;
+  role: AccountRole | null;
+};
 
 /**
  * Firebase Authentication adapter.
  * Password verification uses the Identity Toolkit REST API because the Admin SDK cannot check a password.
- * The ID token returned by that call is exchanged for a session cookie inside this class and is not returned.
+ * The ID token is returned to the caller only after the role claim is written and a new token is minted.
  */
 export class FirebaseIdentityProvider {
   /**
@@ -159,51 +178,119 @@ export class FirebaseIdentityProvider {
 
   /**
    * Checks a password through Identity Toolkit.
-   * The ID token is returned only so the caller can create a session after authorization succeeds.
-   * Callers must not log the token or place it in a response.
+   * The refresh token is returned so the caller can mint an ID token after authorization succeeds.
+   * Callers must not log the token.
    *
    * @param email Firebase account email, which may be synthetic.
    * @param password Password exactly as submitted.
-   * @returns The Firebase UID and a short-lived ID token.
+   * @returns The Firebase UID and a refresh token.
    * @throws ApplicationError 401 for bad credentials and 503 when Firebase cannot be reached.
    */
-  async verifyPassword(email: string, password: string): Promise<{ uid: string; idToken: string }> {
+  async verifyPassword(
+    email: string,
+    password: string,
+  ): Promise<{ uid: string; refreshToken: string }> {
     const signedIn = await this.signInWithPassword(email, password);
-    return { uid: signedIn.localId, idToken: signedIn.idToken };
+    return { uid: signedIn.localId, refreshToken: signedIn.refreshToken };
   }
 
   /**
-   * Exchanges an ID token for a Firebase session cookie.
-   * Call this only after the application account is allowed to sign in.
+   * Writes the application role onto the Firebase user as a custom claim.
+   * The claim appears on the next ID token. Tokens that already exist keep the previous role.
    *
-   * @param idToken Short-lived token from {@link verifyPassword}.
-   * @param expiresInMs Cookie lifetime accepted by Firebase.
-   * @returns Session cookie value.
+   * @param uid Firebase UID.
+   * @param role Role stored in Redis.
    */
-  async createSession(idToken: string, expiresInMs: number): Promise<string> {
-    return this.createSessionCookie(idToken, expiresInMs);
-  }
-
-  /**
-   * Verifies a session cookie and checks Firebase revocation.
-   * Invalid cookies become authentication failures. Network failures stay availability failures.
-   *
-   * @param sessionCookie Cookie value presented by the browser.
-   * @returns The Firebase UID.
-   */
-  async verifySession(sessionCookie: string): Promise<{ uid: string }> {
+  async setRoleClaim(uid: string, role: AccountRole): Promise<void> {
     try {
-      const decoded = await this.adminCall(() =>
-        this.auth.verifySessionCookie(sessionCookie, true),
+      await this.adminCall(() => this.auth.setCustomUserClaims(uid, { role }));
+    } catch (error) {
+      throw this.translateAdminError(error);
+    }
+  }
+
+  /**
+   * Mints a new ID token from a refresh token and reads the role claim on that token.
+   * Firebase rotates the refresh token. Callers must keep the returned value and drop the old one.
+   *
+   * @param refreshToken Refresh token from sign-in or from the previous exchange.
+   * @returns The new ID token, the rotated refresh token, and the role claim.
+   * @throws ApplicationError 401 when the refresh token is no longer accepted.
+   * @throws ApplicationError 503 when Firebase cannot be reached or returns an incomplete token.
+   */
+  async exchangeRefreshToken(refreshToken: string): Promise<IssuedAccessToken> {
+    const payload = await this.postSecureToken(refreshToken);
+    const accessToken = payload.id_token;
+    const nextRefreshToken = payload.refresh_token;
+    const uid = payload.user_id;
+    const expiresInSeconds = Number(payload.expires_in);
+
+    if (
+      typeof accessToken !== 'string' ||
+      typeof nextRefreshToken !== 'string' ||
+      typeof uid !== 'string' ||
+      !accessToken ||
+      !nextRefreshToken ||
+      !uid ||
+      !Number.isFinite(expiresInSeconds)
+    ) {
+      throw new ApplicationError(
+        503,
+        ErrorCodes.dependencyUnavailable,
+        'The identity provider returned an incomplete response.',
       );
-      return { uid: decoded.uid };
+    }
+
+    let verified: { uid: string; role: AccountRole | null };
+    try {
+      verified = await this.verifyAccessToken(accessToken);
+    } catch (error) {
+      if (error instanceof ApplicationError && error.statusCode === 401) {
+        throw new ApplicationError(
+          503,
+          ErrorCodes.dependencyUnavailable,
+          'The identity provider returned an incomplete response.',
+        );
+      }
+
+      throw error;
+    }
+
+    if (verified.uid !== uid) {
+      throw new ApplicationError(
+        503,
+        ErrorCodes.dependencyUnavailable,
+        'The identity provider returned an incomplete response.',
+      );
+    }
+
+    return {
+      accessToken,
+      refreshToken: nextRefreshToken,
+      expiresInSeconds,
+      uid,
+      role: verified.role,
+    };
+  }
+
+  /**
+   * Verifies an ID token and checks Firebase revocation.
+   * Invalid tokens become authentication failures. Network failures stay availability failures.
+   *
+   * @param accessToken Firebase ID token.
+   * @returns The Firebase UID and the role custom claim, when the claim is `user` or `admin`.
+   */
+  async verifyAccessToken(accessToken: string): Promise<{ uid: string; role: AccountRole | null }> {
+    try {
+      const decoded = await this.adminCall(() => this.auth.verifyIdToken(accessToken, true));
+      return { uid: decoded.uid, role: roleClaim(decoded.role) };
     } catch (error) {
       if (error instanceof ApplicationError) {
         throw error;
       }
 
       const code = this.errorCode(error);
-      if (invalidSessionCodes.has(code)) {
+      if (invalidAccessTokenCodes.has(code)) {
         throw new ApplicationError(
           401,
           ErrorCodes.authenticationRequired,
@@ -213,10 +300,10 @@ export class FirebaseIdentityProvider {
 
       this.logger.error(
         {
-          event: 'session_verification_failed',
+          event: 'access_token_verification_failed',
           causeName: error instanceof Error ? error.name : 'unknown',
         },
-        'session verification failed',
+        'access token verification failed',
       );
       throw new ApplicationError(
         503,
@@ -243,14 +330,25 @@ export class FirebaseIdentityProvider {
   /**
    * Asks Firebase to send a password-reset email.
    * Completion of the reset happens on Firebase's hosted page. This service does not issue its own reset token.
+   * A missing Firebase account is `not_found`. The caller keeps that result generic.
    *
    * @param email Real recovery address.
+   * @returns `sent` or `not_found`.
    */
-  async sendPasswordReset(email: string): Promise<void> {
-    await this.postIdentityToolkit('sendOobCode', {
-      requestType: 'PASSWORD_RESET',
-      email,
-    });
+  async sendPasswordReset(email: string): Promise<'sent' | 'not_found'> {
+    try {
+      await this.postIdentityToolkit('sendOobCode', {
+        requestType: 'PASSWORD_RESET',
+        email,
+      });
+      return 'sent';
+    } catch (error) {
+      if (error instanceof ApplicationError && error.code === ErrorCodes.invalidCredentials) {
+        return 'not_found';
+      }
+
+      throw error;
+    }
   }
 
   /**
@@ -286,12 +384,12 @@ export class FirebaseIdentityProvider {
    *
    * @param email Account email.
    * @param password Submitted password.
-   * @returns The UID and a short-lived ID token used only inside this class.
+   * @returns The UID, ID token, and refresh token. The ID token is used only to send mail.
    */
   private async signInWithPassword(
     email: string,
     password: string,
-  ): Promise<{ localId: string; idToken: string }> {
+  ): Promise<{ localId: string; idToken: string; refreshToken: string }> {
     const response = await this.postIdentityToolkit('signInWithPassword', {
       email,
       password,
@@ -300,7 +398,15 @@ export class FirebaseIdentityProvider {
 
     const localId = response.localId;
     const idToken = response.idToken;
-    if (typeof localId !== 'string' || typeof idToken !== 'string' || !localId || !idToken) {
+    const refreshToken = response.refreshToken;
+    if (
+      typeof localId !== 'string' ||
+      typeof idToken !== 'string' ||
+      typeof refreshToken !== 'string' ||
+      !localId ||
+      !idToken ||
+      !refreshToken
+    ) {
       throw new ApplicationError(
         503,
         ErrorCodes.dependencyUnavailable,
@@ -308,24 +414,91 @@ export class FirebaseIdentityProvider {
       );
     }
 
-    return { localId, idToken };
+    return { localId, idToken, refreshToken };
   }
 
   /**
-   * Exchanges an ID token for a Firebase session cookie.
+   * Exchanges a refresh token for a new ID token.
+   * The body contains the refresh token and must not be logged.
    *
-   * @param idToken Short-lived token from password sign-in.
-   * @param expiresInMs Cookie lifetime accepted by Firebase.
-   * @returns Session cookie value.
+   * @param refreshToken Firebase refresh token.
+   * @returns Parsed JSON object from the secure-token service.
    */
-  private async createSessionCookie(idToken: string, expiresInMs: number): Promise<string> {
+  private async postSecureToken(refreshToken: string): Promise<Record<string, unknown>> {
+    const url = this.secureTokenUrl();
+    let response: Response;
+
     try {
-      return await this.adminCall(() =>
-        this.auth.createSessionCookie(idToken, { expiresIn: expiresInMs }),
+      response = await withTimeout(
+        this.fetchImpl(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'refresh_token',
+            refresh_token: refreshToken,
+          }),
+          signal: AbortSignal.timeout(this.config.dependencyTimeoutMs),
+        }),
+        this.config.dependencyTimeoutMs,
+        'The identity provider',
       );
     } catch (error) {
-      throw this.translateAdminError(error);
+      if (error instanceof ApplicationError) {
+        throw error;
+      }
+
+      this.logger.error(
+        {
+          event: 'firebase_rest_failed',
+          method: 'token',
+          causeName: error instanceof Error ? error.name : 'unknown',
+        },
+        'firebase request failed',
+      );
+      throw new ApplicationError(
+        503,
+        ErrorCodes.dependencyUnavailable,
+        'The identity provider is unavailable.',
+      );
     }
+
+    const payload = await this.readJsonObject(response);
+    if (response.ok) {
+      return payload;
+    }
+
+    const code = this.identityToolkitCode(payload);
+    if (invalidRefreshTokenCodes.has(code)) {
+      throw new ApplicationError(
+        401,
+        ErrorCodes.authenticationRequired,
+        'Authentication is required.',
+      );
+    }
+
+    this.logger.error(
+      { event: 'firebase_rest_rejected', method: 'token', firebaseCode: code },
+      'firebase rejected a request',
+    );
+    throw new ApplicationError(
+      503,
+      ErrorCodes.dependencyUnavailable,
+      'The identity provider is unavailable.',
+    );
+  }
+
+  /**
+   * Builds the secure-token URL for production or the local emulator.
+   *
+   * @returns Absolute URL.
+   */
+  private secureTokenUrl(): string {
+    const key = encodeURIComponent(this.config.firebase.apiKey);
+    if (this.config.firebase.emulatorHost) {
+      return `http://${this.config.firebase.emulatorHost}/securetoken.googleapis.com/v1/token?key=${key}`;
+    }
+
+    return `https://securetoken.googleapis.com/v1/token?key=${key}`;
   }
 
   /**
@@ -608,6 +781,16 @@ export function messageFromIdentityToolkitPasswordError(rawMessage: string): str
  * @param message Provider text.
  * @returns Text safe to show to the person who submitted the form.
  */
+/**
+ * Accepts only the two application roles as a custom claim.
+ *
+ * @param value Claim value from a decoded ID token.
+ * @returns The role, or null when the claim is missing or unexpected.
+ */
+function roleClaim(value: unknown): AccountRole | null {
+  return value === 'admin' || value === 'user' ? value : null;
+}
+
 function readableProviderText(message: string): string {
   const cleaned = message.trim();
   if (cleaned && cleaned.length <= 300 && !cleaned.includes('\n')) {

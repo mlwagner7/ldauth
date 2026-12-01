@@ -16,7 +16,7 @@ How the pieces fit, how a request moves, and what is left for a real deployment 
 
 ## Tools
 
-Node.js 26 runs the door. TypeScript checks it. Express hears HTTP. The Firebase Admin SDK creates people and session cookies. Identity Toolkit checks passwords, because the Admin SDK cannot. Redis stores users, locks, and rate limits. Zod checks settings and forms. Pino writes logs and hides secrets. Helmet adds safety headers. Swagger describes the API. Vitest and Supertest test it. React, Vite, React Router, and Material UI are the website. Docker builds two images. GitHub Actions checks `dev` and deploys `main` when Google Cloud settings exist.
+Node.js 26 runs the door. TypeScript checks it. Express hears HTTP. The Firebase Admin SDK creates people and ID tokens. The token carries a `role` claim. Identity Toolkit checks passwords, because the Admin SDK cannot. Redis stores users, locks, and rate limits, and this API reads Redis before it allows a request. Zod checks settings and forms. Pino writes logs and hides secrets. Helmet adds safety headers. Swagger describes the API. Vitest and Supertest test it. React, Vite, React Router, and Material UI are the website. Docker builds two images. GitHub Actions checks `dev` and deploys `main` when Google Cloud settings exist.
 
 ## Start locally
 
@@ -72,7 +72,7 @@ curl -s -X POST http://localhost:3000/api/v1/auth/login \
   -d "{\"username\":\"ada.lovelace\",\"password\":\"Correct horse battery 1!\"}"
 ```
 
-A new person is `pending` and has the role `user`. Login then answers 403 until an administrator says yes. A wrong password answers 401. Swagger lists the other routes.
+A new person is `pending` and has the role `user`. Login then answers 403 until an administrator says yes. A successful login returns an ID token with the role claim and sets an HTTP-only refresh cookie. A wrong password answers 401. `POST /api/v1/auth/validate` checks a bearer token for a future application and says whether the role claim is behind Redis. Swagger lists the other routes.
 
 ## What was checked
 
