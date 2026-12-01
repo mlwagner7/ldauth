@@ -55,6 +55,9 @@ jobs:
         working-directory: backend
         run: npx tsx scripts/enable-auth-emulator-password-policy.ts && npx firebase emulators:exec --only auth --project ldauth-local "npx tsx scripts/apply-auth-password-policy.ts && npm test"
 
+      - name: Test the frontend
+        run: npm test --workspace frontend
+
       - name: Build the backend
         run: npm run build --workspace backend
 

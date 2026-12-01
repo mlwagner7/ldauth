@@ -129,7 +129,7 @@ Other people can open and approve a pull request into `main`. Only the repositor
 
 ## Checks
 
-`npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, and `npm audit --audit-level=high` were run in this workspace, along with Docker builds of `ldauth-api:local` and `ldauth-ui:local`. The portal was also clicked through by hand. The suite has 35 unit tests and 15 integration tests. Integration tests refuse to start unless Redis and the Auth emulator are on this machine. The last `npm audit` in this workspace reported 13 moderate findings, all inside the `firebase-tools` development dependency.
+`npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, and `npm audit --audit-level=high` were run in this workspace, along with Docker builds of `ldauth-api:local` and `ldauth-ui:local`. The portal was also clicked through by hand. The suite has 35 backend unit tests, 15 backend integration tests, and 33 frontend tests. Integration tests refuse to start unless Redis and the Auth emulator are on this machine. The last `npm audit` in this workspace reported 13 moderate findings, all inside the `firebase-tools` development dependency.
 
 ## Still open
 
