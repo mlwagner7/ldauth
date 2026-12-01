@@ -838,6 +838,7 @@ function readHttpErrorMessage(error: unknown): string {
 /**
  * Initializes the Admin SDK once per process.
  * The emulator is selected by the environment variable the SDK reads. No service-account key is required for the emulator.
+ * Production on Cloud Run uses the attached service account. A key is used only when one is configured.
  *
  * @param config Application configuration.
  * @returns Firebase Auth handle.
@@ -848,19 +849,20 @@ export function createFirebaseAuth(config: AppConfig): Auth {
   }
 
   const existing = getApps()[0];
+  const serviceAccount =
+    config.firebase.clientEmail && config.firebase.privateKey
+      ? cert({
+          projectId: config.firebase.projectId,
+          clientEmail: config.firebase.clientEmail,
+          privateKey: config.firebase.privateKey,
+        })
+      : undefined;
   const app =
     existing ??
     initializeApp(
-      config.firebase.emulatorHost
-        ? { projectId: config.firebase.projectId }
-        : {
-            credential: cert({
-              projectId: config.firebase.projectId,
-              clientEmail: config.firebase.clientEmail ?? '',
-              privateKey: config.firebase.privateKey ?? '',
-            }),
-            projectId: config.firebase.projectId,
-          },
+      serviceAccount
+        ? { credential: serviceAccount, projectId: config.firebase.projectId }
+        : { projectId: config.firebase.projectId },
     );
 
   return getAuth(app);

@@ -134,10 +134,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   assertTimeLimits(value.DEPENDENCY_TIMEOUT_MS);
 
-  if (production && (!value.FIREBASE_CLIENT_EMAIL || !value.FIREBASE_PRIVATE_KEY)) {
-    throw new Error('Firebase service-account credentials are required in production.');
-  }
-
   if (production && !cookieSecure) {
     throw new Error('COOKIE_SECURE must be true in production.');
   }
@@ -151,6 +147,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   if (
+    !production &&
     !value.FIREBASE_AUTH_EMULATOR_HOST &&
     (!value.FIREBASE_CLIENT_EMAIL || !value.FIREBASE_PRIVATE_KEY)
   ) {
