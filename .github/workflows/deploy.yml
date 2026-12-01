@@ -107,6 +107,7 @@ jobs:
             --platform managed \
             --allow-unauthenticated \
             --port 8080 \
+            --service-account "ldauth-portal@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
             --cpu 0.08 \
             --memory 128Mi \
             --concurrency 1 \
