@@ -4,10 +4,10 @@ An authentication and authorization API. Internal services can register a user, 
 
 Firebase stores the password. Redis stores the user, the role, the account status, and the rate limits. The API reads that Redis record before it allows a protected request.
 
-| | |
-| --- | --- |
-| API | https://ldauth.mattwagner.ca |
-| Portal | https://ldauthui.mattwagner.ca |
+|         |                                   |
+| ------- | --------------------------------- |
+| API     | https://ldauth.mattwagner.ca      |
+| Portal  | https://ldauthui.mattwagner.ca    |
 | Swagger | https://ldauth.mattwagner.ca/docs |
 
 The API runs without the portal. Request flow and deployment notes are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Controls and limits are in [docs/SECURITY.md](docs/SECURITY.md).
@@ -71,10 +71,10 @@ Leave that terminal open. The Auth emulator listens on `127.0.0.1:9099`.
 
 In a second terminal, run `npm run dev`. In a third, run `npm run dev:frontend`.
 
-| | |
-| --- | --- |
-| API | http://localhost:3000 |
-| Portal | http://localhost:5173 |
+|         |                            |
+| ------- | -------------------------- |
+| API     | http://localhost:3000      |
+| Portal  | http://localhost:5173      |
 | Swagger | http://localhost:3000/docs |
 
 Redis is the Docker container. The API and the portal are the npm processes.
