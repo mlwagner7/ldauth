@@ -51,7 +51,7 @@ Redis owns the application card:
 - `ldauth:ratelimit:{bucket}` a counter that expires
 - `ldauth:csrf:{id}` a hash of a handshake token
 
-The person cards do not expire. A real Redis must save them to disk and must not throw them away to free memory. The Redis used on a laptop does not save to disk, because it is only for practice.
+The person cards do not expire. A Redis that keeps them must save them to disk and must not throw them away to free memory. The Redis used on a laptop does not save to disk, because it is only for practice. The production worker pool does not save to disk either. Its disk disappears on restart, and the cards go with it.
 
 Usernames ignore capital letters. `Ada.Lovelace` is what people see. `ada.lovelace` is the lookup key. Passwords are not trimmed and are not changed. Firebase decides whether a password is acceptable. This project requires at least 12 characters, an uppercase letter, a lowercase letter, a number, and a special character. Spaces count. Sign-in does not force an old password to change. When Firebase rejects one, this program shows Firebase's reason. The local Auth emulator uses that same policy.
 
@@ -204,7 +204,7 @@ To clean it up, compare that id in the Firebase console with `ldauth:reservation
 
 `backend/Dockerfile` builds the door and runs it as the `node` user. `frontend/Dockerfile` builds the website and Nginx serves it on port 8080. Express does not serve the website.
 
-Cloud Run services `ldauth` and `ldauthui` are the intended hosts for `ldauth.mattwagner.ca` and `ldauthui.mattwagner.ca`. Leave every other `mattwagner.ca` name alone. Redis must be its own database that remembers data. Firebase credentials, the Redis address, and the internal key belong in Secret Manager. GitHub proves who it is to Google without a long-lived Google key in this repository.
+Cloud Run services `ldauth` and `ldauthui` are the live hosts for `https://ldauth.mattwagner.ca` and `https://ldauthui.mattwagner.ca`. Leave every other `mattwagner.ca` name alone. Redis should be its own database that remembers data. The worker pool used now does not remember data across a restart. Secret Manager holds the Redis address, the internal service key, and the Firebase API key. Production uses the Cloud Run service account to talk to Firebase. GitHub proves who it is to Google without a long-lived Google key in this repository.
 
 `.github/workflows/deploy.yml` runs after a push to `main`. If the Google Cloud settings are missing, the job says so and skips deployment instead of failing. When they are present, it builds both images, deploys both services, and checks `/health` plus the website. Send traffic back to an older revision with:
 
