@@ -290,6 +290,17 @@ describe('password recovery', () => {
     await service.requestPasswordReset('Ada@Example.com', context);
     expect(firebase.passwordResets).toBe(1);
   });
+
+  it('returns successfully when Firebase has no account for the recovery address', async () => {
+    const users = new FakeUsers();
+    const firebase = new FakeFirebase();
+    firebase.resetResult = 'not_found';
+    await seed(users, firebase, { emailKind: 'real', email: 'ada@example.com' });
+    const service = new PasswordResetService(users, firebase, silentLogger());
+
+    await expect(service.requestPasswordReset('ada@example.com', context)).resolves.toBeUndefined();
+    expect(firebase.passwordResets).toBe(0);
+  });
 });
 
 /**
@@ -484,6 +495,7 @@ class FakeFirebase implements IdentityProvider {
   failCreate = false;
   verificationEmails = 0;
   passwordResets = 0;
+  resetResult: 'sent' | 'not_found' = 'sent';
   exchanges = 0;
   readonly claims = new Map<string, 'user' | 'admin'>();
 
@@ -614,8 +626,13 @@ class FakeFirebase implements IdentityProvider {
     return undefined;
   }
 
-  async sendPasswordReset(): Promise<void> {
+  async sendPasswordReset(): Promise<'sent' | 'not_found'> {
+    if (this.resetResult === 'not_found') {
+      return 'not_found';
+    }
+
     this.passwordResets += 1;
+    return 'sent';
   }
 
   async sendEmailVerification(): Promise<'sent' | 'invalid_credentials'> {

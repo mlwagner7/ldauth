@@ -330,14 +330,25 @@ export class FirebaseIdentityProvider {
   /**
    * Asks Firebase to send a password-reset email.
    * Completion of the reset happens on Firebase's hosted page. This service does not issue its own reset token.
+   * A missing Firebase account is `not_found`. The caller keeps that result generic.
    *
    * @param email Real recovery address.
+   * @returns `sent` or `not_found`.
    */
-  async sendPasswordReset(email: string): Promise<void> {
-    await this.postIdentityToolkit('sendOobCode', {
-      requestType: 'PASSWORD_RESET',
-      email,
-    });
+  async sendPasswordReset(email: string): Promise<'sent' | 'not_found'> {
+    try {
+      await this.postIdentityToolkit('sendOobCode', {
+        requestType: 'PASSWORD_RESET',
+        email,
+      });
+      return 'sent';
+    } catch (error) {
+      if (error instanceof ApplicationError && error.code === ErrorCodes.invalidCredentials) {
+        return 'not_found';
+      }
+
+      throw error;
+    }
   }
 
   /**
